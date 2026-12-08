@@ -1,0 +1,150 @@
+/* =====================================================
+   DB STUDIO — COMPLETE APP.CSS (BULLETPROOF)
+===================================================== */
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ---------------- APP SHELL ---------------- */
+.app-shell {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell[data-theme="dark"] {
+  color-scheme: dark;
+  --grid-background: #0d1117;
+  --grid-border: #30363d;
+  --grid-muted: #8b949e;
+  --grid-real-header: #161b22;
+  --grid-real-header-text: #c9d1d9;
+  --grid-hover: #161b22;
+}
+
+.app-shell[data-theme="light"] {
+  color-scheme: light;
+  --grid-background: #ffffff;
+  --grid-border: #d0d7de;
+  --grid-muted: #57606a;
+  --grid-real-header: #f6f8fa;
+  --grid-real-header-text: #24292f;
+  --grid-hover: #f6f8fa;
+}
+
+/* =====================================================
+   AG GRID — BULLETPROOF BACKGROUND FIX
+===================================================== */
+.grid-custom {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--grid-background) !important;
+}
+
+/* Force ALL internal AG Grid wrappers, viewports, and empty spaces to match the theme */
+.grid-custom .ag-root-wrapper,
+.grid-custom .ag-root-wrapper-body,
+.grid-custom .ag-root,
+.grid-custom .ag-body,
+.grid-custom .ag-body-viewport,
+.grid-custom .ag-center-cols-viewport,
+.grid-custom .ag-center-cols-clipper,
+.grid-custom .ag-center-cols-container,
+.grid-custom .ag-pinned-left-cols-viewport,
+.grid-custom .ag-pinned-right-cols-viewport,
+.grid-custom .ag-full-width-container,
+.grid-custom .ag-floating-top,
+.grid-custom .ag-floating-bottom {
+  background-color: var(--grid-background) !important;
+}
+
+/* Force the actual rows to have the background */
+.grid-custom .ag-row,
+.grid-custom .ag-row-odd,
+.grid-custom .ag-row-even {
+  background-color: var(--grid-background) !important;
+  color: var(--grid-real-header-text) !important;
+}
+
+/* =====================================================
+   GRID HEADERS & CELLS
+===================================================== */
+.grid-custom .ag-header {
+  background-color: var(--grid-real-header) !important;
+  border-bottom: 1px solid var(--grid-border) !important;
+}
+
+.grid-custom .ag-header-cell {
+  background-color: var(--grid-real-header) !important;
+  color: var(--grid-real-header-text) !important;
+  border-right: 1px solid var(--grid-border) !important;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.grid-custom .ag-cell {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--grid-real-header-text) !important;
+  border-right: 1px solid var(--grid-border) !important;
+  border-bottom: 1px solid var(--grid-border) !important;
+}
+
+/* Active Cell */
+.grid-custom .ag-cell-focus {
+  border: 2px solid #58a6ff !important;
+  box-shadow: inset 0 0 0 1px #58a6ff;
+  z-index: 1;
+}
+
+/* Row Hover */
+.grid-custom .ag-row-hover {
+  background-color: var(--grid-hover) !important;
+}
+
+/* Row Numbers */
+.grid-custom .ag-row-number-cell {
+  background-color: var(--grid-real-header) !important;
+  color: var(--grid-muted) !important;
+  border-right: 1px solid var(--grid-border) !important;
+}
+
+/* Hide No Rows Overlay */
+.grid-custom .ag-overlay-no-rows-wrapper {
+  display: none !important;
+}
+
+/* Scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #30363d transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #30363d; border-radius: 8px; }
+*::-webkit-scrollbar-thumb:hover { background: #475569; }
