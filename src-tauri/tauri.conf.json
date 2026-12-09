@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "db-studio",
+  "productName": "TurtleDB",
   "version": "0.1.0",
   "identifier": "com.nirbhay.dbstudio",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "db-studio",
+        "title": "TurtleDB",
         "width": 800,
         "height": 600
       }
