@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AgGridReact } from "ag-grid-react";
 import type { Table } from "./types";
+import TermsContent from "./TermsContent";
+import GuideContent from "./GuideContent";
 
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-alpine.css";
@@ -10,7 +12,12 @@ import "./App.css";
 
 type DbType = "postgres" | "mysql" | "sqlite" | "custom";
 type Theme = "light" | "dark";
-type SqlHistory = { undoQuery: string, redoQuery: string };
+type SqlHistory = { label: string, undoQueries: string[], redoQueries: string[], schemaChange?: boolean, undoFrom?: number, redoFrom?: number };
+
+class StepError extends Error {
+  index: number;
+  constructor(index: number, message: string) { super(message); this.index = index; }
+}
 
 // --- ICONS ---
 const MoonIcon = () => (
@@ -102,10 +109,11 @@ export default function App() {
     overlayBg: isDark ? "rgba(1, 4, 9, 0.8)" : "rgba(27, 31, 36, 0.5)"
   };
 
-  // --- TERMS & CONDITIONS ---
   const [agreed, setAgreed] = useState(false);
-
-  // --- CONNECTION FLOW STATE ---
+  const [confirmRead, setConfirmRead] = useState(false);
+  const [picker, setPicker] = useState<{ rows: any[], action: "delete" | "update", sql: string } | null>(null);
+  const [pickerFilter, setPickerFilter] = useState("");
+  const [pendingConfirm, setPendingConfirm] = useState<{ title: string, message: string, sql: string } | null>(null);
   const [view, setView] = useState<"select-db" | "login-form">("select-db");
   const [dbType, setDbType] = useState<DbType>("postgres");
   
@@ -122,12 +130,11 @@ export default function App() {
   const [error, setError] = useState("");
   const [configStr, setConfigStr] = useState("");
 
-  // --- WORKSPACE STATE ---
   const [tables, setTables] = useState<Table[]>([]);
   const [activeTable, setActiveTable] = useState<Table | null>(null);
   const [gridData, setGridData] = useState<any[]>([]);
   const [page, setPage] = useState(0);
-  const [pageSize] = useState(50); // Removed setPageSize as it wasn't used
+  const [pageSize] = useState(50);
 
   const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState<any[] | null>(null);
@@ -147,7 +154,6 @@ export default function App() {
     if (showDebug) debugEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [debugLog, showDebug]);
 
-  // --- CONNECTION HANDLERS ---
   const handleSelectDb = (type: DbType) => {
     setDbType(type);
     setError("");
@@ -160,7 +166,6 @@ export default function App() {
     setView("login-form");
   };
 
-  // Auto-parse Custom URL
   useEffect(() => {
     if (dbType === "custom" && customUrl) {
       try {
@@ -170,9 +175,7 @@ export default function App() {
         setUser(url.username);
         setPassword(url.password);
         setDbName(url.pathname.replace("/", ""));
-      } catch (e) {
-        // Ignore parsing errors while typing
-      }
+      } catch (e) {}
     }
   }, [customUrl, dbType]);
 
@@ -223,7 +226,6 @@ export default function App() {
     }
   }
 
-  // --- WORKSPACE LOGIC ---
   const fetchTableData = async (table: Table, currentPage: number, size: number, search: string = "") => {
     if (!configStr) return;
     try {
@@ -236,9 +238,7 @@ export default function App() {
       });
       const dataWithIds = results.map((r, i) => ({ ...r, id: `real_${i}_${Date.now()}` }));
       setGridData(dataWithIds);
-    } catch (e) {
-      console.error(e);
-    }
+    } catch (e) {}
   };
 
   useEffect(() => {
@@ -250,7 +250,7 @@ export default function App() {
       setUndoStack([]);
       setRedoStack([]);
     }
-  }, [activeTable, isConnected]);
+  }, [activeTable?.name, isConnected]);
 
   const onPaginationChanged = (event: any) => {
     if (event.newPage && activeTable) {
@@ -271,9 +271,7 @@ export default function App() {
         pageSize: 20 
       });
       setSearchResults(results);
-    } catch (e) {
-      alert("Search error: " + e);
-    }
+    } catch (e) { alert("Search error: " + e); }
   };
 
   const columnDefs = useMemo(() => {
@@ -296,17 +294,17 @@ export default function App() {
         config: { engine: dbType === "custom" ? "postgres" : dbType, url: configStr }, 
         query 
       });
-      setDebugLog(prev => [...prev, { time, type: 'info', query: `${query} (${rowsAffected} rows affected)` }]);
+      setDebugLog(prev => [...prev, { time, type: 'info', query: `${query.length > 400 ? query.slice(0, 400) + " ..." : query} (${rowsAffected} rows affected)` }]);
       return rowsAffected;
     } catch (e) {
-      setDebugLog(prev => [...prev, { time, type: 'error', query: `${query} | ERROR: ${e}` }]);
+      setDebugLog(prev => [...prev, { time, type: 'error', query: `${query.length > 400 ? query.slice(0, 400) + " ..." : query} | ERROR: ${e}` }]);
       throw e;
     }
   };
 
-  const parseInstruction = (text: string): string => {
+  const parseInstruction = (text: string, bulk: boolean = false): string => {
     if (!activeTable) throw new Error("Please select a table first.");
-    const cleanText = text.toLowerCase().replace(/[.,;:'"!?]/g, "").trim();
+    const cleanText = text.toLowerCase().replace(/[,;:'"!?]/g, "").replace(/\.(?=\s|$)/g, "").trim();
     
     const addColMatch = cleanText.match(/^(?:create|add)\s+(?:new\s+)?column\s+([a-zA-Z0-9_]+)(?:\s+(.+))?$/i);
     if (addColMatch) {
@@ -323,6 +321,12 @@ export default function App() {
     const words = cleanText.split(/\s+/);
     const pkCol = activeTable.columns.find(c => c.is_primary_key)?.name || "id";
     const nameCol = activeTable.columns.find(c => c.name.toLowerCase().includes("name"))?.name || pkCol;
+    const nameType = activeTable.columns.find(c => c.name === nameCol)?.data_type.toLowerCase() || "";
+    const nameIsText = /char|text|string/.test(nameType);
+    const nameCond = (t: string) => {
+      const safe = t.replace(/'/g, "''");
+      return nameIsText ? `LOWER(${nameCol}) = '${safe}'` : `${nameCol} = '${safe}'`;
+    };
 
     const isInsert = words.some(w => ["add", "insert", "create"].includes(w));
     const isUpdate = words.some(w => ["set", "change", "update", "modify"].includes(w));
@@ -352,10 +356,13 @@ export default function App() {
     };
 
     if (isDelete) {
-      let target = words.filter(w => !["delete", "remove", "drop", "user", "employee", "id", "where"].includes(w)).join(" ").trim();
+      const skipWords = ["delete", "remove", "drop", "user", "employee", "id", "where"];
+      if (bulk) skipWords.push("all", "every", "everything", "rows", "records", "entries");
+      let target = words.filter(w => !skipWords.includes(w)).join(" ").trim();
+      if (!target && bulk) return `DELETE FROM ${activeTable.name} WHERE 1 = 1;`;
       if (!target) throw new Error("Who to delete?");
       const isNum = !isNaN(Number(target));
-      return `DELETE FROM ${activeTable.name} WHERE ${isNum ? `${pkCol} = ${target}` : `${nameCol} = '${target}'`};`;
+      return `DELETE FROM ${activeTable.name} WHERE ${isNum ? `${pkCol} = ${target}` : nameCond(target)};`;
     }
 
     if (isInsert) {
@@ -417,140 +424,362 @@ export default function App() {
       if (targetRow) {
           targetRow = targetRow.replace(/(user|employee|id)\s+/gi, "").trim();
       }
+      if (bulk) {
+          targetRow = (targetRow || "").replace(/\b(all|every|everything|rows|records|entries)\b/gi, "").trim();
+          if (!targetRow) {
+              return `UPDATE ${activeTable.name} SET ${targetCol.name} = ${formatValue(newValueRaw, targetCol.name)} WHERE 1 = 1;`;
+          }
+      }
       
       if (!targetRow) throw new Error("No target row identified.");
       
       const isNumTarget = !isNaN(Number(targetRow));
-      return `UPDATE ${activeTable.name} SET ${targetCol.name} = ${formatValue(newValueRaw, targetCol.name)} WHERE ${isNumTarget ? `${pkCol} = ${targetRow}` : `${nameCol} = '${targetRow}'`};`;
+      return `UPDATE ${activeTable.name} SET ${targetCol.name} = ${formatValue(newValueRaw, targetCol.name)} WHERE ${isNumTarget ? `${pkCol} = ${targetRow}` : nameCond(targetRow)};`;
     }
 
     throw new Error("Could not parse instruction.");
   };
 
-  const handleRunCommand = async () => {
+  // ---------- SQL helpers ----------
+  const engine: "postgres" | "mysql" | "sqlite" =
+    dbType === "sqlite" ? "sqlite"
+    : dbType === "mysql" ? "mysql"
+    : dbType === "custom" ? (/^(mysql|mariadb):/i.test(configStr) ? "mysql" : "postgres")
+    : "postgres";
+
+  const dbConfig = { engine: dbType === "custom" ? "postgres" : dbType, url: configStr };
+
+  const sqlLit = (v: any): string => {
+    if (v === null || v === undefined) return "NULL";
+    if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
+    if (typeof v === "boolean") return engine === "sqlite" ? (v ? "1" : "0") : (v ? "true" : "false");
+    if (typeof v === "object") v = JSON.stringify(v);
+    let str = String(v).replace(/'/g, "''");
+    if (engine === "mysql") str = str.replace(/\\/g, "\\\\");
+    return `'${str}'`;
+  };
+
+  // WHERE condition that describes one exact row (used when the table has no primary key)
+  const rowCond = (row: any, overrides: Record<string, string> = {}, cols: any[] = activeTable?.columns || []) =>
+    cols
+      .filter((c: any) => c.name in overrides || row[c.name] !== undefined)
+      .map((c: any) => {
+        if (c.name in overrides) return `${c.name} = ${overrides[c.name]}`;
+        const v = row[c.name];
+        return v === null ? `${c.name} IS NULL` : `${c.name} = ${sqlLit(v)}`;
+      })
+      .join(" AND ");
+
+  // DELETE / UPDATE that can touch at most ONE row, no matter how many rows match the condition
+  const limitedDelete = (t: string, cond: string) =>
+    engine === "mysql" ? `DELETE FROM ${t} WHERE ${cond} LIMIT 1;`
+    : engine === "sqlite" ? `DELETE FROM ${t} WHERE rowid = (SELECT rowid FROM ${t} WHERE ${cond} LIMIT 1);`
+    : `DELETE FROM ${t} WHERE ctid = (SELECT ctid FROM ${t} WHERE ${cond} LIMIT 1);`;
+
+  const limitedUpdate = (t: string, setSql: string, cond: string) =>
+    engine === "mysql" ? `UPDATE ${t} SET ${setSql} WHERE ${cond} LIMIT 1;`
+    : engine === "sqlite" ? `UPDATE ${t} SET ${setSql} WHERE rowid = (SELECT rowid FROM ${t} WHERE ${cond} LIMIT 1);`
+    : `UPDATE ${t} SET ${setSql} WHERE ctid = (SELECT ctid FROM ${t} WHERE ${cond} LIMIT 1);`;
+
+  const MAX_UNDOABLE_ROWS = 5000;
+  const BULK_DELETE_MAX = 20000;
+  const BULK_UPDATE_MAX = 2000;
+  const chunk = <T,>(arr: T[], size: number): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+    return out;
+  };
+
+  // Re-reads the table list so the grid shows added / dropped columns
+  const refreshSchema = async (tableName: string): Promise<Table | undefined> => {
+    const cfg: any = engine === "sqlite" ? { engine: "sqlite", path: configStr } : { engine, url: configStr };
+    const fetched = await invoke<Table[]>("connect", { config: cfg });
+    setTables(fetched);
+    const same = fetched.find(t => t.name === tableName);
+    if (same) setActiveTable(same);
+    return same;
+  };
+
+  const handleRunCommand = async (confirmed: boolean = false, chosenRow?: any) => {
     if (!command.trim() || !configStr || !activeTable) return;
     setCommandOutput(null);
 
     try {
-      const sqlQuery = parseInstruction(command);
-      const pkCol = activeTable.columns.find(c => c.is_primary_key)?.name || "id";
+      const table = activeTable;
+      const isBulk = /\b(all|every|everything)\b/i.test(command);
+      const sqlQuery = parseInstruction(command, isBulk);
+      const pk = table.columns.find(c => c.is_primary_key)?.name || null;
 
-      if ((sqlQuery.toUpperCase().startsWith("DELETE") || sqlQuery.toUpperCase().startsWith("UPDATE")) && 
-          !sqlQuery.includes(`${pkCol} =`)) {
-        
-        const selectQuery = sqlQuery
-            .replace(/^DELETE/i, "SELECT *")
-            .replace(/^UPDATE.*?WHERE/i, `SELECT * FROM ${activeTable.name} WHERE`);
-        
-        const matchingRows = await invoke<any[]>("query_rows", {
-          config: { engine: dbType === "custom" ? "postgres" : dbType, url: configStr },
-          table: activeTable,
-          query: selectQuery
-        });
+      let executeList: string[] = [sqlQuery];
+      let undoQueries: string[] = [];
+      let redoQueries: string[] = [sqlQuery];
+      let schemaChange = false;
+      let expectOneRow = false;
+      let bulkCount = 0;
 
-        if (matchingRows.length > 1) {
-          throw new Error(`Safety Block: Found ${matchingRows.length} records named this. To prevent accidental mass-deletion, please use the specific ID instead (e.g., "delete 13").`);
-        }
-      }
+      const delM = sqlQuery.match(/^DELETE FROM (\S+) WHERE ([\s\S]+);$/i);
+      const updM = sqlQuery.match(/^UPDATE (\S+) SET (\S+) = ([\s\S]+?) WHERE ([\s\S]+);$/i);
+      const dropM = sqlQuery.match(/^ALTER TABLE (\S+) DROP COLUMN (\S+);$/i);
+      const addM = sqlQuery.match(/^ALTER TABLE (\S+) ADD COLUMN (\S+)\s+([\s\S]+);$/i);
+      const insM = sqlQuery.match(/^INSERT INTO (\S+) \(([^)]*)\) VALUES \(([\s\S]*)\);$/i);
 
-      let undoQuery = "";
-      if (sqlQuery.toUpperCase().startsWith("DELETE")) {
-        const selectQuery = sqlQuery.replace(/^DELETE/i, "SELECT *");
+      // ---------------- DELETE / UPDATE ----------------
+      if (delM || updM) {
+        const cond = delM ? delM[2] : updM![4];
+        const cap = isBulk ? (delM ? BULK_DELETE_MAX : BULK_UPDATE_MAX) : 100;
         const rows = await invoke<any[]>("query_rows", {
-          config: { engine: dbType === "custom" ? "postgres" : dbType, url: configStr },
-          table: activeTable,
-          query: selectQuery
+          config: dbConfig,
+          table,
+          query: `SELECT * FROM ${table.name} WHERE ${cond} LIMIT ${cap + 1};`
         });
-        
-        if (rows.length > 0) {
-          const cols = Object.keys(rows[0]);
-          const vals = cols.map(c => {
-             const val = rows[0][c];
-             if (val === null || val === undefined) return 'NULL';
-             return typeof val === 'string' ? `'${val.replace(/'/g, "''")}'` : val;
+
+        if (rows.length === 0) {
+          throw new Error("No matching record found. Nothing was changed.");
+        }
+
+        // ----- normal mode: several rows share the name -> let the user pick ONE -----
+        if (!isBulk && rows.length > cap) {
+          throw new Error(
+            `Safety Block: more than ${cap} records match this command. Nothing was changed. ` +
+            `Be more specific${pk ? ` and use the ${pk}, e.g. "delete 13"` : ""}.`
+          );
+        }
+        if (!isBulk && rows.length > 1 && !chosenRow) {
+          setPickerFilter("");
+          setPicker({ rows, action: delM ? "delete" : "update", sql: sqlQuery });
+          return;
+        }
+
+        // ----- bulk mode: many rows, but only up to a size Undo can fully restore -----
+        if (isBulk && rows.length > cap) {
+          throw new Error(
+            `Safety Block: this would change more than ${cap} rows, which Undo cannot fully restore. Nothing was changed. ` +
+            `Take a database backup and run it with your own SQL tool instead.`
+          );
+        }
+
+        if (isBulk && !confirmed) {
+          const whole = /^1\s*=\s*1$/.test(cond.trim());
+          setPendingConfirm({
+            title: whole ? `This affects the ENTIRE table "${table.name}"` : `This affects ${rows.length} rows`,
+            message: delM
+              ? `${whole ? "Every row" : `${rows.length} rows`} in "${table.name}" will be deleted (${rows.length} row${rows.length === 1 ? "" : "s"} found). You can use Undo afterwards, but keep a backup.`
+              : `${whole ? "Every row" : `${rows.length} rows`} in "${table.name}" will be updated (${rows.length} row${rows.length === 1 ? "" : "s"} found). You can use Undo afterwards, but keep a backup.`,
+            sql: sqlQuery
           });
-          undoQuery = `INSERT INTO ${activeTable.name} (${cols.join(", ")}) VALUES (${vals.join(", ")});`;
+          return;
         }
-      } 
-      else if (sqlQuery.toUpperCase().startsWith("UPDATE")) {
-        const selectQuery = sqlQuery.replace(/^UPDATE\s+\w+\s+SET\s+.+?\s+WHERE/i, "SELECT * FROM " + activeTable.name + " WHERE");
-        const rows = await invoke<any[]>("query_rows", {
-          config: { engine: dbType === "custom" ? "postgres" : dbType, url: configStr },
-          table: activeTable,
-          query: selectQuery
-        });
-        
-        if (rows.length > 0) {
-          const oldRow = rows[0];
-          const setClauses = activeTable.columns
-             .filter(c => c.name !== pkCol)
-             .map(c => {
-                const val = oldRow[c.name];
-                return `${c.name} = ${val === null || val === undefined ? 'NULL' : (typeof val === 'string' ? `'${val.replace(/'/g, "''")}'` : val)}`;
-             })
-             .join(", ");
-          undoQuery = `UPDATE ${activeTable.name} SET ${setClauses} WHERE ${pkCol} = ${oldRow[pkCol]};`;
-        }
-      }
-      else if (sqlQuery.toUpperCase().startsWith("INSERT")) {
-        const pkIndex = activeTable.columns.findIndex(c => c.name === pkCol);
-        const valuesMatch = sqlQuery.match(/VALUES\s*\((.*?)\)/i);
-        if (valuesMatch) {
-          const vals = valuesMatch[1].split(",").map(v => v.trim());
-          if (vals[pkIndex]) {
-             undoQuery = `DELETE FROM ${activeTable.name} WHERE ${pkCol} = ${vals[pkIndex]};`;
+
+        if (isBulk) {
+          bulkCount = rows.length;
+          if (delM) {
+            const cols = Object.keys(rows[0]);
+            undoQueries = chunk(rows, 200).map(part =>
+              `INSERT INTO ${table.name} (${cols.join(", ")}) VALUES ${part.map(r => `(${cols.map(c => sqlLit(r[c])).join(", ")})`).join(", ")};`
+            );
+            // executeList / redoQueries stay as the original single DELETE (atomic)
+          } else {
+            if (!pk || rows.some(r => r[pk] == null)) {
+              throw new Error("Safety Block: changing many rows at once needs a primary key so Undo can restore each row. Nothing was changed.");
+            }
+            const col = updM![2];
+            undoQueries = rows.map(r => `UPDATE ${table.name} SET ${col} = ${sqlLit(r[col])} WHERE ${pk} = ${sqlLit(r[pk])};`);
+            // executeList / redoQueries stay as the original single UPDATE (atomic)
+          }
+        } else {
+          const row = chosenRow ?? rows[0];
+          const execCond = chosenRow ? rowCond(row) : cond;
+          expectOneRow = true;
+          const hasPk = !!pk && row[pk] != null;
+
+          if (delM) {
+            const cols = Object.keys(row);
+            undoQueries = [`INSERT INTO ${table.name} (${cols.join(", ")}) VALUES (${cols.map(c => sqlLit(row[c])).join(", ")});`];
+            if (hasPk) {
+              const d = `DELETE FROM ${table.name} WHERE ${pk} = ${sqlLit(row[pk!])};`;
+              executeList = [d];
+              redoQueries = [d];
+            } else {
+              executeList = [limitedDelete(table.name, execCond)];
+              redoQueries = [limitedDelete(table.name, rowCond(row))];
+            }
+          } else {
+            const col = updM![2];
+            const newLit = updM![3];
+            const oldLit = sqlLit(row[col]);
+            if (hasPk) {
+              const where = `${pk} = ${sqlLit(row[pk!])}`;
+              executeList = [`UPDATE ${table.name} SET ${col} = ${newLit} WHERE ${where};`];
+              redoQueries = executeList;
+              undoQueries = [`UPDATE ${table.name} SET ${col} = ${oldLit} WHERE ${where};`];
+            } else {
+              executeList = [limitedUpdate(table.name, `${col} = ${newLit}`, execCond)];
+              redoQueries = [limitedUpdate(table.name, `${col} = ${newLit}`, rowCond(row))];
+              undoQueries = [limitedUpdate(table.name, `${col} = ${oldLit}`, rowCond(row, { [col]: newLit }))];
+            }
           }
         }
       }
 
-      const rowsAffected = await logAndExecute(sqlQuery);
-      
-      if (rowsAffected === 0 && (sqlQuery.toUpperCase().startsWith("DELETE") || sqlQuery.toUpperCase().startsWith("UPDATE"))) {
-        throw new Error("Command executed, but 0 rows matched.");
+      // ---------------- DROP COLUMN (fully undoable) ----------------
+      else if (dropM) {
+        const colDef = table.columns.find(c => c.name.toLowerCase() === dropM[2].toLowerCase());
+        if (!colDef) throw new Error(`Column '${dropM[2]}' does not exist in ${table.name}.`);
+        if (colDef.is_primary_key) throw new Error(`Safety Block: '${colDef.name}' is the primary key. Dropping it is not allowed from here.`);
+        if (table.columns.length <= 1) throw new Error("Safety Block: you cannot drop the only column of a table.");
+
+        if (!confirmed) {
+          setPendingConfirm({
+            title: `This drops the ENTIRE column "${colDef.name}"`,
+            message: `All values in the "${colDef.name}" column of "${table.name}" will be removed. Undo can restore it (up to ${MAX_UNDOABLE_ROWS} rows), but keep a backup.`,
+            sql: sqlQuery
+          });
+          return;
+        }
+
+        const rows = await invoke<any[]>("query_rows", {
+          config: dbConfig,
+          table,
+          query: `SELECT * FROM ${table.name} LIMIT ${MAX_UNDOABLE_ROWS + 1};`
+        });
+        if (rows.length > MAX_UNDOABLE_ROWS) {
+          throw new Error(`Safety Block: this table has more than ${MAX_UNDOABLE_ROWS} rows, so the column could not be restored by Undo. Back up the database and drop the column with your own SQL tool.`);
+        }
+
+        let type = colDef.data_type;
+        if (engine === "mysql" && /^varchar$/i.test(type)) type = "VARCHAR(255)";
+        undoQueries.push(`ALTER TABLE ${table.name} ADD COLUMN ${colDef.name} ${type};`);
+
+        const others = table.columns.filter(c => c.name !== colDef.name);
+        for (const r of rows) {
+          const v = r[colDef.name];
+          if (v === null || v === undefined) continue;
+          if (pk && r[pk] != null) {
+            undoQueries.push(`UPDATE ${table.name} SET ${colDef.name} = ${sqlLit(v)} WHERE ${pk} = ${sqlLit(r[pk])};`);
+          } else {
+            // no primary key: match the row by its other columns; "IS NULL" makes sure each row is filled only once
+            const where = `${rowCond(r, {}, others)} AND ${colDef.name} IS NULL`;
+            undoQueries.push(limitedUpdate(table.name, `${colDef.name} = ${sqlLit(v)}`, where));
+          }
+        }
+        schemaChange = true;
       }
 
-      if (undoQuery) {
-        setUndoStack(prev => [...prev, { undoQuery, redoQuery: sqlQuery }]);
+      // ---------------- ADD COLUMN ----------------
+      else if (addM) {
+        if (table.columns.some(c => c.name.toLowerCase() === addM[2].toLowerCase())) {
+          throw new Error(`Column '${addM[2]}' already exists in ${table.name}.`);
+        }
+        undoQueries = [`ALTER TABLE ${table.name} DROP COLUMN ${addM[2]};`];
+        schemaChange = true;
+      }
+
+      // ---------------- INSERT ----------------
+      else if (insM) {
+        const cols = insM[2].split(",").map(x => x.trim());
+        const vals = insM[3].split(",").map(x => x.trim());
+        if (cols.length === vals.length) {
+          const pkIdx = pk ? cols.indexOf(pk) : -1;
+          if (pkIdx !== -1) {
+            undoQueries = [`DELETE FROM ${table.name} WHERE ${pk} = ${vals[pkIdx]};`];
+          } else {
+            undoQueries = [limitedDelete(table.name, cols.map((c, i) => `${c} = ${vals[i]}`).join(" AND "))];
+          }
+        }
+      }
+
+      // ---------------- EXECUTE ----------------
+      let totalAffected = 0;
+      for (const q of executeList) totalAffected += await logAndExecute(q);
+
+      if (expectOneRow && totalAffected === 0) {
+        throw new Error("Command executed, but 0 rows were changed (the value may already be set).");
+      }
+
+      let warning = "";
+      if (bulkCount > 0 && totalAffected > bulkCount) {
+        warning = ` WARNING: ${totalAffected} rows were changed but only ${bulkCount} were saved for Undo (data changed while the command ran).`;
+      }
+
+      if (undoQueries.length > 0) {
+        setUndoStack(prev => [...prev, { label: sqlQuery, undoQueries, redoQueries, schemaChange }]);
         setRedoStack([]);
       }
 
-      setCommandOutput({ type: "success", msg: `Executed on DB: ${sqlQuery}` });
+      let target: Table = table;
+      if (schemaChange) target = (await refreshSchema(table.name)) ?? table;
+
+      setCommandOutput({
+        type: warning ? "error" : "success",
+        msg: `Executed on DB: ${sqlQuery}${bulkCount > 0 ? ` (${totalAffected} rows)` : ""}${warning}`
+      });
       setCommand("");
-      
-      fetchTableData(activeTable, page, pageSize, "");
+      fetchTableData(target, page, pageSize, "");
 
     } catch (e) {
-      setCommandOutput({ type: "error", msg: String(e) });
+      setCommandOutput({ type: "error", msg: String(e).replace(/^Error:\s*/, "") });
     }
+  };
+
+  // Runs statements in order, starting at `from`. If one fails, throws a StepError so the user can retry from that step.
+  const applyHistory = async (queries: string[], from: number, schemaChange?: boolean) => {
+    if (!activeTable) return 0;
+    let missed = 0;
+    for (let i = from; i < queries.length; i++) {
+      try {
+        const n = await logAndExecute(queries[i]);
+        if (schemaChange && i > 0 && n === 0) missed++;
+      } catch (e) {
+        throw new StepError(i, String(e).replace(/^Error:\s*/, ""));
+      }
+    }
+    let target: Table = activeTable;
+    if (schemaChange) target = (await refreshSchema(activeTable.name)) ?? activeTable;
+    fetchTableData(target, page, pageSize, "");
+    return missed;
   };
 
   const handleUndo = async () => {
     if (undoStack.length === 0 || !activeTable) return;
     const item = undoStack[undoStack.length - 1];
-    
+
     try {
-      await logAndExecute(item.undoQuery);
+      const missed = await applyHistory(item.undoQueries, item.undoFrom ?? 0, item.schemaChange);
       setUndoStack(prev => prev.slice(0, -1));
-      setRedoStack(prev => [...prev, item]);
-      fetchTableData(activeTable, page, pageSize, "");
-      setCommandOutput({ type: "success", msg: `Reverted: ${item.undoQuery}` });
+      setRedoStack(prev => [...prev, { ...item, undoFrom: 0 }]);
+      setCommandOutput({
+        type: missed > 0 ? "error" : "success",
+        msg: missed > 0
+          ? `Undo finished, but ${missed} value(s) could not be restored. Check the data.`
+          : `Reverted: ${item.label}`
+      });
     } catch (e) {
-      alert("Undo failed: " + e);
+      if (e instanceof StepError && e.index > (item.undoFrom ?? 0)) {
+        setUndoStack(prev => prev.map((it, idx) => idx === prev.length - 1 ? { ...it, undoFrom: e.index } : it));
+        fetchTableData(activeTable, page, pageSize, "");
+        setCommandOutput({ type: "error", msg: `Undo stopped at step ${e.index + 1} of ${item.undoQueries.length}: ${e.message}. Click Undo again to continue from there.` });
+      } else {
+        alert("Undo failed: " + (e instanceof StepError ? e.message : e));
+      }
     }
   };
 
   const handleRedo = async () => {
     if (redoStack.length === 0 || !activeTable) return;
     const item = redoStack[redoStack.length - 1];
-    
+
     try {
-      await logAndExecute(item.redoQuery);
+      await applyHistory(item.redoQueries, item.redoFrom ?? 0, item.schemaChange);
       setRedoStack(prev => prev.slice(0, -1));
-      setUndoStack(prev => [...prev, item]);
-      fetchTableData(activeTable, page, pageSize, "");
-      setCommandOutput({ type: "success", msg: `Re-applied: ${item.redoQuery}` });
+      setUndoStack(prev => [...prev, { ...item, redoFrom: 0 }]);
+      setCommandOutput({ type: "success", msg: `Re-applied: ${item.label}` });
     } catch (e) {
-      alert("Redo failed: " + e);
+      if (e instanceof StepError && e.index > (item.redoFrom ?? 0)) {
+        setRedoStack(prev => prev.map((it, idx) => idx === prev.length - 1 ? { ...it, redoFrom: e.index } : it));
+        setCommandOutput({ type: "error", msg: `Redo stopped at step ${e.index + 1} of ${item.redoQueries.length}: ${e.message}. Click Redo again to continue.` });
+      } else {
+        alert("Redo failed: " + (e instanceof StepError ? e.message : e));
+      }
     }
   };
 
@@ -566,42 +795,33 @@ export default function App() {
   // --- RENDER: TERMS & POLICY MODAL ---
   if (!agreed) {
     return (
-      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ position: "absolute", top: "20px", right: "20px" }}>
-          <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
-        </div>
-        
-        <div style={{ background: c.surface, padding: "40px", borderRadius: "16px", width: "100%", maxWidth: "700px", border: `1px solid ${c.border}`, boxShadow: "0 20px 40px -10px rgba(0,0,0,0.3)" }}>
-          <h1 style={{ marginTop: 0, fontSize: "24px", fontWeight: 700, textAlign: "center" }}>Terms & Privacy Policy</h1>
-          <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "24px", fontSize: "14px" }}>Please read carefully before using DB Studio.</p>
-          
-          <div style={{ height: "300px", overflowY: "auto", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "8px", padding: "20px", fontSize: "13px", color: c.textMuted, marginBottom: "24px", lineHeight: 1.7 }}>
-            
-            <p><strong>1. Data Security & Privacy:</strong> This application connects directly to your database. We do not intercept, store, or transmit your database credentials or data to any external servers. All actions are performed locally on your machine. Your credentials are only stored in your local system's memory for the duration of the session.</p>
-            
-            <p><strong>2. Destructive Actions & Liability:</strong> <strong style={{ color: c.danger }}>If you deleted your database while running command using this app we are not responsible for it.</strong> You are solely responsible for any commands executed through this application. Using commands like <code>DELETE</code>, <code>DROP</code>, or <code>UPDATE</code> will permanently modify your database. <strong>Create backup of database is important</strong> before performing any destructive operations.</p>
-            
-            <p><strong>3. Natural Language Processing (NLP) Risks:</strong> The app uses an intelligent parser to convert natural language into SQL. While we have built-in safety guards (like blocking mass deletions by name), AI can still misinterpret instructions. Always review the generated SQL in the console before executing it.</p>
-            
-            <p><strong>4. No Warranty:</strong> This software is provided "AS IS", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and noninfringement. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability arising from, out of, or in connection with the software or the use or other dealings in the software.</p>
-            
-            <p><strong>5. Authorized Access:</strong> By agreeing, you acknowledge that you are authorized to access the database you are connecting to and that you understand the risks of executing raw SQL or NLP-generated commands.</p>
-
+      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", flexDirection: "column", height: "100vh" }}>
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ position: "absolute", top: "20px", right: "20px" }}>
+            <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
           </div>
+          
+          <div style={{ background: c.surface, padding: "40px", borderRadius: "16px", width: "100%", maxWidth: "700px", border: `1px solid ${c.border}`, boxShadow: "0 20px 40px -10px rgba(0,0,0,0.3)" }}>
+            <h1 style={{ marginTop: 0, fontSize: "24px", fontWeight: 700, textAlign: "center" }}>Terms & Privacy Policy</h1>
+            <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "24px", fontSize: "14px" }}>Please read carefully before using TurtleDB.</p>
+            
+            <div style={{ height: "380px", overflowY: "auto", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "8px", padding: "20px", fontSize: "13px", color: c.textMuted, marginBottom: "24px", lineHeight: 1.7 }}>
+              <TermsContent c={c} />
+            </div>
 
-          <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
-            <button 
-              onClick={() => getCurrentWindow().close()} 
-              style={{ padding: "10px 20px", background: "transparent", color: c.danger, border: `1px solid ${c.danger}`, borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}
-            >
-              Reject & Close
-            </button>
-            <button 
-              onClick={() => setAgreed(true)} 
-              style={{ padding: "10px 20px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}
-            >
-              I Agree
-            </button>
+            <label style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "13px", color: c.text, marginBottom: "16px", cursor: "pointer" }}>
+              <input type="checkbox" checked={confirmRead} onChange={(e) => setConfirmRead(e.target.checked)} />
+              I have read and understood these Terms and I accept full responsibility for any commands I run.
+            </label>
+
+            <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
+              <button onClick={() => getCurrentWindow().close()} style={{ padding: "10px 20px", background: "transparent", color: c.danger, border: `1px solid ${c.danger}`, borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
+                Reject & Close
+              </button>
+              <button onClick={() => confirmRead && setAgreed(true)} disabled={!confirmRead} style={{ padding: "10px 20px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: confirmRead ? "pointer" : "not-allowed", opacity: confirmRead ? 1 : 0.5, fontWeight: 600 }}>
+                I Agree
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -611,54 +831,33 @@ export default function App() {
   // --- RENDER: DB SELECTION GRID ---
   if (!isConnected && view === "select-db") {
     return (
-      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
-        <div style={{ position: "absolute", top: "20px", right: "20px" }}>
-          <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
-        </div>
+      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", flexDirection: "column", height: "100vh" }}>
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ position: "absolute", top: "20px", right: "20px" }}>
+            <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
+          </div>
 
-        <div style={{ width: "100%", maxWidth: "900px", padding: "20px" }}>
-          <h1 style={{ textAlign: "center", marginBottom: "10px", fontSize: "32px", fontWeight: 800, letterSpacing: "-1px" }}>Select Database Engine</h1>
-          <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "50px", fontSize: "15px" }}>Choose the type of database you want to connect to.</p>
-          
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "20px" }}>
-            {/* PostgreSQL */}
-            <div 
-              onClick={() => handleSelectDb("postgres")} 
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }}
-              style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#336791" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>PostgreSQL</h3>
-            </div>
-
-            {/* MySQL */}
-            <div 
-              onClick={() => handleSelectDb("mysql")} 
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }}
-              style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#00758F" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>MySQL / MariaDB</h3>
-            </div>
-
-            {/* SQLite */}
-            <div 
-              onClick={() => handleSelectDb("sqlite")} 
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }}
-              style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#003B57" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>SQLite</h3>
-            </div>
-
-            {/* Custom Connection */}
-            <div 
-              onClick={() => handleSelectDb("custom")} 
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }}
-              style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke={c.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>Custom URL</h3>
+          <div style={{ width: "100%", maxWidth: "900px", padding: "20px" }}>
+            <h1 style={{ textAlign: "center", marginBottom: "10px", fontSize: "32px", fontWeight: 800, letterSpacing: "-1px" }}>Select Database Engine</h1>
+            <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "50px", fontSize: "15px" }}>Choose the type of database you want to connect to.</p>
+            
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "20px" }}>
+              <div onClick={() => handleSelectDb("postgres")} onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }} onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }} style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#336791" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+                <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>PostgreSQL</h3>
+              </div>
+              <div onClick={() => handleSelectDb("mysql")} onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }} onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }} style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#00758F" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+                <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>MySQL / MariaDB</h3>
+              </div>
+              <div onClick={() => handleSelectDb("sqlite")} onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }} onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }} style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#003B57" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+                <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>SQLite</h3>
+              </div>
+              <div onClick={() => handleSelectDb("custom")} onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.borderColor = c.accent; }} onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.borderColor = c.border; }} style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "16px", padding: "30px 20px", cursor: "pointer", textAlign: "center", transition: "all 0.2s ease", boxShadow: "0 4px 6px rgba(0,0,0,0.05)" }}>
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke={c.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: "16px" }}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+                <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>Custom URL</h3>
+              </div>
             </div>
           </div>
         </div>
@@ -669,90 +868,92 @@ export default function App() {
   // --- RENDER: LOGIN FORM ---
   if (!isConnected && view === "login-form") {
     return (
-      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" }}>
-        <div style={{ position: "absolute", top: "20px", right: "20px" }}>
-          <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
-        </div>
-        
-        <div style={{ background: c.surface, padding: "40px", borderRadius: "16px", width: "100%", maxWidth: "440px", border: `1px solid ${c.border}`, boxShadow: "0 20px 40px -10px rgba(0,0,0,0.3)" }}>
-          <button onClick={() => setView("select-db")} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", marginBottom: "20px", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: 500 }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-            Back to DB Selection
-          </button>
-
-          <h1 style={{ textAlign: "center", marginBottom: "30px", fontSize: "24px", fontWeight: 700 }}>
-            Connect to {dbType === "postgres" ? "PostgreSQL" : dbType === "mysql" ? "MySQL" : dbType === "sqlite" ? "SQLite" : "Custom DB"}
-          </h1>
+      <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", flexDirection: "column", height: "100vh" }}>
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ position: "absolute", top: "20px", right: "20px" }}>
+            <ThemeToggle isDark={isDark} onToggle={() => setTheme(isDark ? "light" : "dark")} />
+          </div>
           
-          {dbType === "sqlite" ? (
-            <div style={{ marginBottom: "24px" }}>
-              <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database File Path</label>
-              <input type="text" value={sqlitePath} onChange={(e) => setSqlitePath(e.target.value)} placeholder="/path/to/database.db" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-            </div>
-          ) : dbType === "custom" ? (
-            <>
-              <div style={{ marginBottom: "20px", padding: "12px", background: c.inputBg, border: `1px solid ${c.border}`, borderRadius: "8px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Connection URL</label>
-                <input type="text" value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="postgres://user:pass@host:5432/dbname" style={{ width: "100%", padding: "8px", background: "transparent", color: c.text, border: "none", outline: "none", fontSize: "14px", fontFamily: "monospace" }} />
-              </div>
-              <div style={{ display: "flex", gap: "12px", marginBottom: "16px" }}>
-                <div style={{ flex: 2 }}>
-                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Host</label>
-                  <input type="text" value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Port</label>
-                  <input type="text" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-                </div>
-              </div>
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>User</label>
-                <input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-              </div>
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Password</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-              </div>
+          <div style={{ background: c.surface, padding: "40px", borderRadius: "16px", width: "100%", maxWidth: "440px", border: `1px solid ${c.border}`, boxShadow: "0 20px 40px -10px rgba(0,0,0,0.3)" }}>
+            <button onClick={() => setView("select-db")} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", marginBottom: "20px", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", fontWeight: 500 }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+              Back to DB Selection
+            </button>
+
+            <h1 style={{ textAlign: "center", marginBottom: "30px", fontSize: "24px", fontWeight: 700 }}>
+              Connect to {dbType === "postgres" ? "PostgreSQL" : dbType === "mysql" ? "MySQL" : dbType === "sqlite" ? "SQLite" : "Custom DB"}
+            </h1>
+            
+            {dbType === "sqlite" ? (
               <div style={{ marginBottom: "24px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database Name</label>
-                <input type="text" value={dbName} onChange={(e) => setDbName(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database File Path</label>
+                <input type="text" value={sqlitePath} onChange={(e) => setSqlitePath(e.target.value)} placeholder="/path/to/database.db" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
               </div>
-            </>
-          ) : (
-            <>
-              <div style={{ display: "flex", gap: "12px", marginBottom: "16px" }}>
-                <div style={{ flex: 2 }}>
-                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Host</label>
-                  <input type="text" value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+            ) : dbType === "custom" ? (
+              <>
+                <div style={{ marginBottom: "20px", padding: "12px", background: c.inputBg, border: `1px solid ${c.border}`, borderRadius: "8px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Connection URL</label>
+                  <input type="text" value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="postgres://user:pass@host:5432/dbname" style={{ width: "100%", padding: "8px", background: "transparent", color: c.text, border: "none", outline: "none", fontSize: "14px", fontFamily: "monospace" }} />
                 </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Port</label>
-                  <input type="text" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                <div style={{ display: "flex", gap: "12px", marginBottom: "16px" }}>
+                  <div style={{ flex: 2 }}>
+                    <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Host</label>
+                    <input type="text" value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Port</label>
+                    <input type="text" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                  </div>
                 </div>
-              </div>
+                <div style={{ marginBottom: "16px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>User</label>
+                  <input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
+                <div style={{ marginBottom: "16px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Password</label>
+                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
+                <div style={{ marginBottom: "24px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database Name</label>
+                  <input type="text" value={dbName} onChange={(e) => setDbName(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: "flex", gap: "12px", marginBottom: "16px" }}>
+                  <div style={{ flex: 2 }}>
+                    <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Host</label>
+                    <input type="text" value={host} onChange={(e) => setHost(e.target.value)} placeholder="localhost" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Port</label>
+                    <input type="text" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5432" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                  </div>
+                </div>
 
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>User</label>
-                <input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-              </div>
+                <div style={{ marginBottom: "16px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>User</label>
+                  <input type="text" value={user} onChange={(e) => setUser(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
 
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Password</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-              </div>
+                <div style={{ marginBottom: "16px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Password</label>
+                  <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
 
-              <div style={{ marginBottom: "24px" }}>
-                <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database Name</label>
-                <input type="text" value={dbName} onChange={(e) => setDbName(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
-              </div>
-            </>
-          )}
+                <div style={{ marginBottom: "24px" }}>
+                  <label style={{ fontSize: "12px", color: c.textMuted, fontWeight: 500, marginBottom: "6px", display: "block" }}>Database Name</label>
+                  <input type="text" value={dbName} onChange={(e) => setDbName(e.target.value)} placeholder="postgres" style={{ width: "100%", padding: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", outline: "none", fontSize: "14px" }} />
+                </div>
+              </>
+            )}
 
-          {error && <div style={{ color: c.danger, background: c.dangerBg, padding: "12px", borderRadius: "8px", marginBottom: "20px", fontSize: "13px", border: `1px solid ${c.danger}40` }}>{error}</div>}
+            {error && <div style={{ color: c.danger, background: c.dangerBg, padding: "12px", borderRadius: "8px", marginBottom: "20px", fontSize: "13px", border: `1px solid ${c.danger}40` }}>{error}</div>}
 
-          <button onClick={handleConnect} disabled={loading} style={{ width: "100%", padding: "14px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: loading ? "not-allowed" : "pointer", fontWeight: 600, fontSize: "15px", boxShadow: "0 4px 12px rgba(46, 164, 78, 0.3)", transition: "background 0.2s" }}>
-            {loading ? "Connecting..." : "Connect Database"}
-          </button>
+            <button onClick={handleConnect} disabled={loading} style={{ width: "100%", padding: "14px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: loading ? "not-allowed" : "pointer", fontWeight: 600, fontSize: "15px", boxShadow: "0 4px 12px rgba(46, 164, 78, 0.3)", transition: "background 0.2s" }}>
+              {loading ? "Connecting..." : "Connect Database"}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -760,14 +961,10 @@ export default function App() {
 
   // --- RENDER: WORKSPACE ---
   return (
-    <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text }}>
+    <div className="app-shell" data-theme={theme} style={{ background: c.bg, color: c.text, display: "flex", flexDirection: "column", height: "100vh" }}>
       
       <div style={{ display: "flex", alignItems: "center", height: "48px", padding: "0 16px", borderBottom: `1px solid ${c.border}`, background: c.surface }}>
-        
-        <button 
-          onClick={() => setShowGuide(true)} 
-          style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: "13px", fontWeight: 500, marginRight: "24px", display: "flex", alignItems: "center", gap: "6px" }}
-        >
+        <button onClick={() => setShowGuide(true)} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: "13px", fontWeight: 500, marginRight: "24px", display: "flex", alignItems: "center", gap: "6px" }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
           Guide
         </button>
@@ -797,9 +994,10 @@ export default function App() {
       </div>
 
       <main style={{ flex: 1, minHeight: 0, position: "relative", background: c.bg, padding: "20px" }}>
-        <div className={`grid-custom ${isDark ? "ag-theme-alpine-dark" : "ag-theme-alpine"}`} style={{ height: "100%", width: "100%" }}>
+        <div className="grid-custom ag-theme-alpine" style={{ height: "100%", width: "100%" }}>
           {activeTable ? (
             <AgGridReact
+              theme="legacy"
               key={activeTable.name}
               rowData={gridData}
               columnDefs={columnDefs}
@@ -809,12 +1007,7 @@ export default function App() {
               rowSelection="multiple"
               singleClickEdit={true}
               stopEditingWhenCellsLoseFocus={true}
-              defaultColDef={{ 
-                editable: true, 
-                resizable: true,
-                flex: 1, 
-                minWidth: 120
-              }}
+              defaultColDef={{ editable: true, resizable: true, flex: 1, minWidth: 120 }}
               pagination={true}
               paginationPageSize={pageSize}
               onPaginationChanged={onPaginationChanged}
@@ -863,7 +1056,7 @@ export default function App() {
             />
           </div>
           
-          <button onClick={handleRunCommand} style={{ padding: "0 20px", height: "40px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
+          <button onClick={() => handleRunCommand()} style={{ padding: "0 20px", height: "40px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
             Run Command
           </button>
 
@@ -896,17 +1089,10 @@ export default function App() {
             <button
               onClick={() => setIsSearchOpen(!isSearchOpen)}
               style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "40px",
-                height: "40px",
-                background: isSearchOpen ? c.inputBg : "transparent",
-                border: `1px solid ${isSearchOpen ? c.border : "transparent"}`,
-                borderRadius: isSearchOpen ? "0 8px 8px 0" : "8px",
-                color: isSearchOpen ? c.text : c.textMuted,
-                cursor: "pointer",
-                transition: "all 0.3s ease"
+                display: "flex", alignItems: "center", justifyContent: "center", width: "40px", height: "40px",
+                background: isSearchOpen ? c.inputBg : "transparent", border: `1px solid ${isSearchOpen ? c.border : "transparent"}`,
+                borderRadius: isSearchOpen ? "0 8px 8px 0" : "8px", color: isSearchOpen ? c.text : c.textMuted,
+                cursor: "pointer", transition: "all 0.3s ease"
               }}
             >
               <SearchIcon />
@@ -917,14 +1103,9 @@ export default function App() {
         
         {commandOutput && (
           <div style={{ 
-            color: commandOutput.type === "error" ? c.danger : c.success, 
-            fontSize: "12px", 
-            fontFamily: "'JetBrains Mono', monospace", 
-            padding: "8px 12px", 
+            color: commandOutput.type === "error" ? c.danger : c.success, fontSize: "12px", fontFamily: "'JetBrains Mono', monospace", padding: "8px 12px", 
             background: commandOutput.type === "error" ? c.dangerBg : (isDark ? "rgba(35, 134, 54, 0.1)" : "#dafbe1"),
-            borderRadius: "6px",
-            border: `1px solid ${commandOutput.type === "error" ? c.danger : c.success}30`,
-            whiteSpace: "pre-wrap" 
+            borderRadius: "6px", border: `1px solid ${commandOutput.type === "error" ? c.danger : c.success}30`, whiteSpace: "pre-wrap" 
           }}>
             {commandOutput.msg}
           </div>
@@ -941,21 +1122,12 @@ export default function App() {
             key={t.name}
             onClick={() => setActiveTable(t)}
             style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "0 12px",
-              height: "28px",
+              display: "flex", alignItems: "center", padding: "0 12px", height: "28px",
               background: activeTable?.name === t.name ? c.surfaceHover : "transparent",
               border: `1px solid ${activeTable?.name === t.name ? c.border : "transparent"}`,
-              borderBottom: "none",
-              borderTopLeftRadius: "6px",
-              borderTopRightRadius: "6px",
-              fontSize: "12px",
-              cursor: "pointer",
-              color: activeTable?.name === t.name ? c.text : c.textMuted,
-              fontWeight: activeTable?.name === t.name ? 600 : 500,
-              marginRight: "2px",
-              transition: "all 0.1s"
+              borderBottom: "none", borderTopLeftRadius: "6px", borderTopRightRadius: "6px",
+              fontSize: "12px", cursor: "pointer", color: activeTable?.name === t.name ? c.text : c.textMuted,
+              fontWeight: activeTable?.name === t.name ? 600 : 500, marginRight: "2px", transition: "all 0.1s"
             }}
           >
             {t.name}
@@ -963,47 +1135,92 @@ export default function App() {
         ))}
       </footer>
 
+      {picker && activeTable && (() => {
+        const f = pickerFilter.trim().toLowerCase();
+        const shown = picker.rows.filter(r => !f || Object.values(r).some(v => String(v ?? "").toLowerCase().includes(f)));
+        const cols = activeTable.columns.map(col => col.name);
+        const verb = picker.action === "delete" ? "Delete" : "Update";
+        return (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+            <div style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "12px", padding: "24px", maxWidth: "860px", width: "92%", maxHeight: "85vh", display: "flex", flexDirection: "column", color: c.text }}>
+              <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>{picker.rows.length} records match. Which one do you want to {picker.action}?</h3>
+              <p style={{ margin: "0 0 12px", fontSize: "13px", color: c.textMuted, lineHeight: 1.5 }}>
+                Only the row you pick will be changed. The others stay untouched.
+              </p>
+              <code style={{ display: "block", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "6px", padding: "8px 10px", fontSize: "12px", wordBreak: "break-all", marginBottom: "12px" }}>{picker.sql}</code>
+              <input
+                value={pickerFilter}
+                onChange={(e) => setPickerFilter(e.target.value)}
+                placeholder="Filter these rows (e.g. salary, id, any value)..."
+                style={{ padding: "8px 10px", marginBottom: "12px", background: c.inputBg, color: c.text, border: `1px solid ${c.border}`, borderRadius: "6px", fontSize: "13px", outline: "none" }}
+              />
+              <div style={{ overflow: "auto", border: `1px solid ${c.border}`, borderRadius: "8px", flex: 1, minHeight: 0 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                  <thead>
+                    <tr>
+                      {cols.map(n => <th key={n} style={{ position: "sticky", top: 0, background: c.surface, textAlign: "left", padding: "8px 10px", borderBottom: `1px solid ${c.border}`, color: c.textMuted, textTransform: "uppercase", fontSize: "11px" }}>{n}</th>)}
+                      <th style={{ position: "sticky", top: 0, background: c.surface, borderBottom: `1px solid ${c.border}` }}></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((r, i) => (
+                      <tr key={i}>
+                        {cols.map(n => <td key={n} style={{ padding: "6px 10px", borderBottom: `1px solid ${c.border}`, whiteSpace: "nowrap" }}>{r[n] === null || r[n] === undefined ? "NULL" : String(r[n])}</td>)}
+                        <td style={{ padding: "6px 10px", borderBottom: `1px solid ${c.border}`, textAlign: "right" }}>
+                          <button
+                            onClick={() => { const chosen = r; setPicker(null); handleRunCommand(false, chosen); }}
+                            style={{ padding: "4px 10px", background: picker.action === "delete" ? c.danger : c.primary, color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "12px" }}
+                          >
+                            {verb} this one
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {shown.length === 0 && (
+                      <tr><td colSpan={cols.length + 1} style={{ padding: "16px", textAlign: "center", color: c.textMuted }}>No rows match your filter.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "16px" }}>
+                <button onClick={() => setPicker(null)} style={{ padding: "8px 16px", background: "transparent", color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {pendingConfirm && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+          <div style={{ background: c.surface, border: `1px solid ${c.danger}`, borderRadius: "12px", padding: "24px", maxWidth: "480px", width: "90%", color: c.text }}>
+            <h3 style={{ margin: "0 0 10px", color: c.danger, fontSize: "16px" }}>Warning: {pendingConfirm.title}</h3>
+            <p style={{ margin: "0 0 12px", fontSize: "13px", lineHeight: 1.6, color: c.textMuted }}>{pendingConfirm.message}</p>
+            <code style={{ display: "block", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "6px", padding: "10px", fontSize: "12px", wordBreak: "break-all", marginBottom: "18px" }}>{pendingConfirm.sql}</code>
+            <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
+              <button onClick={() => setPendingConfirm(null)} style={{ padding: "8px 16px", background: "transparent", color: c.text, border: `1px solid ${c.border}`, borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
+                Cancel
+              </button>
+              <button onClick={() => { setPendingConfirm(null); handleRunCommand(true); }} style={{ padding: "8px 16px", background: c.danger, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
+                Yes, run it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showGuide && (
-        <div style={{ 
-          position: "fixed", top: 0, left: 0, right: 0, bottom: 0, 
-          background: c.overlayBg, zIndex: 1000, 
-          display: "flex", alignItems: "center", justifyContent: "center" 
-        }}>
-          <div style={{ 
-            background: c.surface, padding: "30px", borderRadius: "12px", 
-            width: "100%", maxWidth: "600px", maxHeight: "80vh", overflowY: "auto", 
-            border: `1px solid ${c.border}`, boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)" 
-          }}>
+        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: c.overlayBg, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ background: c.surface, padding: "30px", borderRadius: "12px", width: "92%", maxWidth: "820px", maxHeight: "88vh", overflowY: "auto", border: `1px solid ${c.border}`, boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-              <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>How to use DB Studio</h2>
+              <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>How to use TurtleDB</h2>
               <button onClick={() => setShowGuide(false)} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: "24px", lineHeight: 1 }}>&times;</button>
             </div>
             
-            <div style={{ display: "flex", flexDirection: "column", gap: "20px", fontSize: "14px", lineHeight: "1.6" }}>
-              <div>
-                <h4 style={{ margin: "0 0 5px 0", color: c.accent }}>1. Natural Language Commands</h4>
-                <p style={{ margin: 0, color: c.textMuted }}>Use the bottom command bar to modify data. You don't need to know SQL.</p>
-                <ul style={{ margin: "5px 0 0 0", paddingLeft: "20px", color: c.textMuted }}>
-                  <li><code>add user emp_id 123 first_name John salary 5000</code></li>
-                  <li><code>set salary of John to 6000</code></li>
-                  <li><code>delete John</code></li>
-                  <li><code>create column age INT</code></li>
-                </ul>
-                <p style={{ margin: "10px 0 0 0", color: c.danger, fontSize: "12px", fontWeight: "bold" }}>
-                  ⚠️ Warning: If multiple people share the same name, use their ID instead (e.g., <code>delete user 123</code>).
-                </p>
-              </div>
+            <GuideContent c={c} />
 
-              <div>
-                <h4 style={{ margin: "0 0 5px 0", color: c.accent }}>2. Searching the Database</h4>
-                <p style={{ margin: 0, color: c.textMuted }}>Click the search icon at the bottom right, type a name or ID, and press Enter. The popup will show the Primary Key (ID) at the top so you can tell identical names apart.</p>
-              </div>
-            </div>
-
-            <button onClick={() => setShowGuide(false)} style={{ 
-              width: "100%", padding: "10px", background: c.primary, color: "white", 
-              border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600, marginTop: "30px"
-            }}>
+            <button onClick={() => setShowGuide(false)} style={{ width: "100%", padding: "10px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600, marginTop: "30px" }}>
               Got it!
             </button>
           </div>
@@ -1011,25 +1228,15 @@ export default function App() {
       )}
 
       {searchResults && (
-        <div style={{ 
-          position: "fixed", top: 0, left: 0, right: 0, bottom: 0, 
-          background: c.overlayBg, zIndex: 1000, 
-          display: "flex", alignItems: "center", justifyContent: "center" 
-        }}>
-          <div style={{ 
-            background: c.surface, padding: "24px", borderRadius: "12px", 
-            width: "100%", maxWidth: "500px", maxHeight: "80vh", overflowY: "auto", 
-            border: `1px solid ${c.border}`, boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)" 
-          }}>
+        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: c.overlayBg, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ background: c.surface, padding: "24px", borderRadius: "12px", width: "100%", maxWidth: "500px", maxHeight: "80vh", overflowY: "auto", border: `1px solid ${c.border}`, boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
               <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>Search Results ({searchResults.length})</h2>
               <button onClick={() => setSearchResults(null)} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: "24px", lineHeight: 1 }}>&times;</button>
             </div>
             
             {searchResults.length === 0 ? (
-              <div style={{ textAlign: "center", color: c.textMuted, padding: "20px" }}>
-                No records found matching "{searchText}"
-              </div>
+              <div style={{ textAlign: "center", color: c.textMuted, padding: "20px" }}>No records found matching "{searchText}"</div>
             ) : (
               <>
                 {searchResults.length === 20 && (
@@ -1041,12 +1248,7 @@ export default function App() {
                     {sortedModalColumns.map(col => (
                       <div key={col.name} style={{ display: "flex", justifyContent: "space-between", borderBottom: `1px solid ${c.border}`, padding: "8px 0", fontSize: "13px" }}>
                         <span style={{ color: c.textMuted, fontWeight: 500 }}>{col.name.toUpperCase()}</span>
-                        <span style={{ 
-                          fontWeight: 600, 
-                          color: col.is_primary_key ? c.accent : c.text, 
-                          background: col.is_primary_key ? (isDark ? "rgba(88, 166, 255, 0.1)" : "#ddf4ff") : "transparent",
-                          padding: col.is_primary_key ? "2px 6px" : "0", borderRadius: col.is_primary_key ? "4px" : "0"
-                        }}>
+                        <span style={{ fontWeight: 600, color: col.is_primary_key ? c.accent : c.text, background: col.is_primary_key ? (isDark ? "rgba(88, 166, 255, 0.1)" : "#ddf4ff") : "transparent", padding: col.is_primary_key ? "2px 6px" : "0", borderRadius: col.is_primary_key ? "4px" : "0" }}>
                           {row[col.name] !== null && row[col.name] !== undefined ? String(row[col.name]) : "NULL"}
                         </span>
                       </div>
