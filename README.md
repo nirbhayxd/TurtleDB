@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🐢 TurtleDB
+#  TurtleDB
 
 **The Intelligent, Open-Source Database Manager.**
 
@@ -17,7 +17,7 @@ Forget complex SQL syntax—just tell the app what to do, and it translates your
 
 ---
 
-## 📖 What is TurtleDB?
+##  What is TurtleDB?
 
 TurtleDB is not just another database GUI. It is a bridge between human language and raw SQL. 
 
@@ -29,13 +29,13 @@ Whether you are a beginner who doesn't know SQL, or a senior developer who wants
 
 ## ✨ Key Features
 
-- 🧠 **Natural Language Commands**: Type `delete user 13` or `set salary of 13 to 5000` instead of writing complex SQL queries.
-- 📊 **Excel-Like Grid**: Powered by AG Grid, supporting virtual scrolling (handle trillions of rows without crashing), inline editing, and server-side pagination.
-- 🛡️ **Safety Guards**: If you try to delete a user by name (e.g., `delete john`) and there are multiple "Johns", the app will block the action and force you to use their unique ID to prevent accidental data loss.
-- ⏪ **True SQL Undo / Redo**: A custom history engine that reverses your database changes. If you accidentally delete a row, clicking "Undo" generates the exact `INSERT` SQL to bring it back.
-- 🌗 **GitHub Themes**: Beautiful, native-feeling Light and Dark modes inspired by GitHub's design system.
-- 🔌 **Multi-Database Support**: Connect seamlessly to PostgreSQL, MySQL/MariaDB, and SQLite.
-- 🔒 **100% Local**: Your database credentials and data never leave your machine. No telemetry, no cloud.
+-  **Natural Language Commands**: Type `delete user 13` or `set salary of 13 to 5000` instead of writing complex SQL queries.
+-  **Excel-Like Grid**: Powered by AG Grid, supporting virtual scrolling (handle trillions of rows without crashing), inline editing, and server-side pagination.
+-  **Safety Guards**: If you try to delete a user by name (e.g., `delete john`) and there are multiple "Johns", the app will block the action and force you to use their unique ID to prevent accidental data loss.
+-  **True SQL Undo / Redo**: A custom history engine that reverses your database changes. If you accidentally delete a row, clicking "Undo" generates the exact `INSERT` SQL to bring it back.
+-  **GitHub Themes**: Beautiful, native-feeling Light and Dark modes inspired by GitHub's design system.
+-  **Multi-Database Support**: Connect seamlessly to PostgreSQL, MySQL/MariaDB, and SQLite.
+-  **100% Local**: Your database credentials and data never leave your machine. No telemetry, no cloud.
 
 ---
 
@@ -54,7 +54,7 @@ TurtleDB is split into two main parts:
 
 ---
 
-## 🚀 Installation (For Regular Users)
+##  Installation (For Regular Users)
 
 You don't need to know how to code to use TurtleDB. 
 
