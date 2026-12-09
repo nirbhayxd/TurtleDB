@@ -35,26 +35,48 @@ body {
 
 .app-shell[data-theme="dark"] {
   color-scheme: dark;
-  --grid-background: #0d1117;
-  --grid-border: #30363d;
-  --grid-muted: #8b949e;
-  --grid-real-header: #161b22;
-  --grid-real-header-text: #c9d1d9;
-  --grid-hover: #161b22;
+}
+
+.app-shell[data-theme="dark"] .grid-custom {
+  --ag-background-color: #0d1117;
+  --ag-foreground-color: #c9d1d9;
+  --ag-data-color: #c9d1d9;
+  --ag-header-background-color: #161b22;
+  --ag-header-foreground-color: #c9d1d9;
+  --ag-border-color: #30363d;
+  --ag-secondary-border-color: #30363d;
+  --ag-row-border-color: #30363d;
+  --ag-odd-row-background-color: #0d1117;
+  --ag-row-hover-color: #161b22;
+  --ag-selected-row-background-color: #1f2a3a;
+  --ag-control-panel-background-color: #161b22;
+  --ag-input-focus-border-color: #58a6ff;
+  --ag-range-selection-border-color: #58a6ff;
 }
 
 .app-shell[data-theme="light"] {
   color-scheme: light;
-  --grid-background: #ffffff;
-  --grid-border: #d0d7de;
-  --grid-muted: #57606a;
-  --grid-real-header: #f6f8fa;
-  --grid-real-header-text: #24292f;
-  --grid-hover: #f6f8fa;
+}
+
+.app-shell[data-theme="light"] .grid-custom {
+  --ag-background-color: #ffffff;
+  --ag-foreground-color: #24292f;
+  --ag-data-color: #24292f;
+  --ag-header-background-color: #f6f8fa;
+  --ag-header-foreground-color: #24292f;
+  --ag-border-color: #d0d7de;
+  --ag-secondary-border-color: #d0d7de;
+  --ag-row-border-color: #d0d7de;
+  --ag-odd-row-background-color: #ffffff;
+  --ag-row-hover-color: #f6f8fa;
+  --ag-selected-row-background-color: #ddf4ff;
+  --ag-control-panel-background-color: #f6f8fa;
+  --ag-input-focus-border-color: #0969da;
+  --ag-range-selection-border-color: #0969da;
 }
 
 /* =====================================================
-   AG GRID — TRANSPARENT TRICK
+   AG GRID
 ===================================================== */
 .grid-custom {
   width: 100%;
@@ -62,43 +84,14 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background-color: var(--grid-background) !important;
 }
 
-/* Make EVERY internal AG Grid container transparent so the parent background shows */
-.grid-custom .ag-root-wrapper,
-.grid-custom .ag-root-wrapper-body,
-.grid-custom .ag-root,
-.grid-custom .ag-body,
-.grid-custom .ag-body-viewport,
-.grid-custom .ag-center-cols-viewport,
-.grid-custom .ag-center-cols-clipper,
-.grid-custom .ag-center-cols-container,
-.grid-custom .ag-pinned-left-cols-viewport,
-.grid-custom .ag-pinned-right-cols-viewport,
-.grid-custom .ag-full-width-container,
-.grid-custom .ag-floating-top,
-.grid-custom .ag-floating-bottom,
-.grid-custom .ag-blocks-common,
-.grid-custom .ag-blocks-center,
-.grid-custom .ag-row,
-.grid-custom .ag-row-odd,
-.grid-custom .ag-row-even {
-  background-color: transparent !important;
-}
-
-/* =====================================================
-   GRID HEADERS & CELLS
-===================================================== */
-.grid-custom .ag-header {
-  background-color: var(--grid-real-header) !important;
-  border-bottom: 1px solid var(--grid-border) !important;
+.grid-custom .ag-root-wrapper {
+  border: 1px solid var(--ag-border-color);
+  border-radius: 6px;
 }
 
 .grid-custom .ag-header-cell {
-  background-color: var(--grid-real-header) !important;
-  color: var(--grid-real-header-text) !important;
-  border-right: 1px solid var(--grid-border) !important;
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -110,28 +103,11 @@ body {
   align-items: center;
   padding: 0 8px;
   font-size: 13px;
-  color: var(--grid-real-header-text) !important;
-  border-right: 1px solid var(--grid-border) !important;
-  border-bottom: 1px solid var(--grid-border) !important;
 }
 
 /* Active Cell */
 .grid-custom .ag-cell-focus {
-  border: 2px solid #58a6ff !important;
-  box-shadow: inset 0 0 0 1px #58a6ff;
-  z-index: 1;
-}
-
-/* Row Hover */
-.grid-custom .ag-row-hover {
-  background-color: var(--grid-hover) !important;
-}
-
-/* Row Numbers */
-.grid-custom .ag-row-number-cell {
-  background-color: var(--grid-real-header) !important;
-  color: var(--grid-muted) !important;
-  border-right: 1px solid var(--grid-border) !important;
+  border: 2px solid var(--ag-input-focus-border-color) !important;
 }
 
 /* Hide No Rows Overlay */
