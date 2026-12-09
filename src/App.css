@@ -1,5 +1,5 @@
 /* =====================================================
-   DB STUDIO — COMPLETE APP.CSS (BULLETPROOF)
+   DB STUDIO — COMPLETE APP.CSS
 ===================================================== */
 
 :root {
@@ -54,7 +54,7 @@ body {
 }
 
 /* =====================================================
-   AG GRID — BULLETPROOF BACKGROUND FIX
+   AG GRID — TRANSPARENT TRICK
 ===================================================== */
 .grid-custom {
   width: 100%;
@@ -65,7 +65,7 @@ body {
   background-color: var(--grid-background) !important;
 }
 
-/* Force ALL internal AG Grid wrappers, viewports, and empty spaces to match the theme */
+/* Make EVERY internal AG Grid container transparent so the parent background shows */
 .grid-custom .ag-root-wrapper,
 .grid-custom .ag-root-wrapper-body,
 .grid-custom .ag-root,
@@ -78,16 +78,13 @@ body {
 .grid-custom .ag-pinned-right-cols-viewport,
 .grid-custom .ag-full-width-container,
 .grid-custom .ag-floating-top,
-.grid-custom .ag-floating-bottom {
-  background-color: var(--grid-background) !important;
-}
-
-/* Force the actual rows to have the background */
+.grid-custom .ag-floating-bottom,
+.grid-custom .ag-blocks-common,
+.grid-custom .ag-blocks-center,
 .grid-custom .ag-row,
 .grid-custom .ag-row-odd,
 .grid-custom .ag-row-even {
-  background-color: var(--grid-background) !important;
-  color: var(--grid-real-header-text) !important;
+  background-color: transparent !important;
 }
 
 /* =====================================================
