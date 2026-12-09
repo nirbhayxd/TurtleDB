@@ -2,7 +2,7 @@
 
 #  TurtleDB
 
-**The Intelligent, Open-Source Database Manager.**
+**The Open-Source Database Manager.**
 
 TurtleDB is a modern desktop application that lets you interact with your databases using natural language. 
 Forget complex SQL syntax—just tell the app what to do, and it translates your words into safe, actionable SQL.
