@@ -88,6 +88,16 @@ Make sure you have installed:
 - [Node.js](https://nodejs.org/) (v18 or higher)
 - [Rust](https://www.rust-lang.org/tools/install) (via rustup)
 - [Tauri Prerequisites](https://tauri.app/v1/guides/getting-started/prerequisites) for your OS.
+
+### Setup
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/nirbhayxd/db-studio.git
+
+# 2. Navigate into the project
+cd db-studio
+
 # 3. Install frontend dependencies
 npm install
 
