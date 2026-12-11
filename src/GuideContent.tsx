@@ -92,311 +92,405 @@ export default function GuideContent({ c }: { c: Colors }) {
 
   return (
     <div>
-      {/* ---------- Table of contents ---------- */}
       <div style={{ marginBottom: "24px", padding: "12px 14px", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "8px", fontSize: "13px", color: c.textMuted, lineHeight: 1.8 }}>
-        <strong style={{ color: c.text }}>In this guide:</strong> 1 Basics · 2 Adding rows · 3 Updating · 4 Deleting · 5 Same-name users · 6 "All" commands ·
-        7 Columns · 8 Undo &amp; Redo · 9 Safety rules · 10 Searching &amp; browsing · 11 Cheat sheet · 12 Errors · 13 Limits
+        <strong style={{ color: c.text }}>In this guide:</strong> 1 Basics · 2 Viewing &amp; searching · 3 Conditions · 4 Adding rows · 5 Updating ·
+        6 Deleting · 7 Same-name rows · 8 "All" &amp; bulk changes · 9 Columns · 10 Undo &amp; Redo · 11 Safety · 12 Cheat sheet · 13 Messages · 14 Limits
       </div>
 
       {/* ---------- 1 ---------- */}
       <Section id="g-basics" title="1. The basics">
         <P>
-          Pick a table from the tabs at the bottom, type a plain-English command in the command bar, and press <Code>Enter</Code> or click{" "}
-          <Code>Run Command</Code>. TurtleDB turns your sentence into SQL and runs it on your database. You never have to write SQL.
+          Choose a table from the tabs at the bottom, type a plain-English command, and press <Code>Enter</Code> or click <Code>Run Command</Code>.
+          TurtleDB turns your sentence into SQL, checks it against your table's real columns, and runs it. You never have to write SQL.
         </P>
         <List
           items={[
-            <>Commands work on the <strong>table that is currently selected</strong>. Switch tabs first if you want another table.</>,
-            <>Open <Code>Debug</Code> at the top to see the exact SQL that was run and how many rows it changed.</>,
-            <>Column names are the ones you see in the grid header (for example <Code>first_name</Code>, <Code>salary</Code>, <Code>emp_id</Code>). Use them exactly in your command.</>,
-            <>The <strong>primary key</strong> (the unique ID column) is used to find rows when you give a number. The <strong>name column</strong> (the first column with "name" in its title) is used when you give a word.</>,
-          ]}
-        />
-        <Callout kind="warn">
-          <strong>Always keep a backup.</strong> Commands change your real database. Undo helps with most mistakes, but it cannot replace a backup.
-        </Callout>
-      </Section>
-
-      {/* ---------- 2 ---------- */}
-      <Section id="g-add" title="2. Adding a row">
-        <P>Start with <Code>add</Code>, <Code>insert</Code> or <Code>create</Code>, then write each column name followed by its value.</P>
-        <Table
-          head={["You type", "What happens"]}
-          rows={[
-            [<Code>add user emp_id 123 first_name john salary 5000</Code>, "Adds one row with those three values."],
-            [<Code>insert first_name rahul salary 7000</Code>, "Adds a row; columns you skip are left empty (NULL)."],
-            [<Code>create emp_id 15 first_name asha is_active true</Code>, "Adds a row with a true/false value."],
-            [<Code>add emp_id 16 firstname meera</Code>, "The underscore is optional: firstname = first_name."],
+            <>Commands work on the <strong>table that is selected</strong>. Switch tabs to work on another table.</>,
+            <>Use column names as they appear in the grid header. Spaces and capitals are fine: <Code>first name</Code> works for <Code>first_name</Code>, and plurals such as <Code>salaries</Code> work too.</>,
+            <>The name <Code>id</Code> means the primary key, and <Code>name</Code> means the table's name column.</>,
+            <>Polite words are ignored: <Code>please add ...</Code>, <Code>can you delete 13</Code>.</>,
+            <>You can type <Code>undo</Code> or <Code>redo</Code> as a command, as well as using the arrows.</>,
+            <>If you mistype a column or a command word, TurtleDB says what it could not find and suggests the closest match. It never guesses silently.</>,
+            <><Code>Debug</Code> (top bar) shows the exact SQL for every command and how many rows it changed.</>,
           ]}
         />
         <P><strong>How values are read</strong></P>
         <List
           items={[
-            <><strong>Numbers</strong> (INT, FLOAT, DECIMAL columns): write digits only, like <Code>5000</Code> or <Code>12.5</Code>.</>,
-            <><strong>True/false</strong> columns: <Code>true</Code>, <Code>yes</Code> or <Code>1</Code> mean true. Anything else means false.</>,
-            <><strong>Text</strong> columns: write one word. Spaces are not supported inside a value, so use <Code>john_smith</Code> style or a single word.</>,
-            <>Everything you type is converted to <strong>lowercase</strong>, so <Code>John</Code> is saved as <Code>john</Code>.</>,
-            <>The characters <Code>, ; : ' " ! ?</Code> are removed from your command before it runs.</>,
-            <>Filler words <Code>to</Code>, <Code>is</Code>, <Code>=</Code>, <Code>with</Code>, <Code>as</Code> are skipped, so <Code>add first_name is john</Code> also works.</>,
+            <><strong>Capital letters are kept.</strong> <Code>John Smith</Code> is saved as <Code>John Smith</Code>.</>,
+            <>Several words are fine. A value continues until the next column name or the word <Code>and</Code>. Use quotes to be exact: <Code>first_name "Mary Ann"</Code>.</>,
+            <><strong>Numbers</strong>: <Code>5000</Code>, <Code>5,000</Code>, <Code>12.5</Code>, <Code>$4,500</Code> and <Code>5k</Code> (= 5000) all work.</>,
+            <><strong>True / false</strong>: <Code>true</Code>, <Code>yes</Code>, <Code>on</Code>, <Code>active</Code>, <Code>1</Code> or <Code>false</Code>, <Code>no</Code>, <Code>off</Code>, <Code>inactive</Code>, <Code>0</Code>.</>,
+            <><strong>Dates</strong>: <Code>2024-01-05</Code>, or <Code>today</Code> / <Code>now</Code>.</>,
+            <><strong>Empty value</strong>: <Code>null</Code>, <Code>empty</Code>, <Code>blank</Code> or <Code>none</Code> store a real NULL. Put it in quotes to store the word itself.</>,
+            <>Quotes, semicolons and other special characters inside values are handled safely.</>,
           ]}
         />
-        <Callout kind="info">
-          You must mention at least one real column name. If none is found you will see "No columns found."
+        <Callout kind="warn">
+          <strong>Always keep a backup.</strong> Commands change your real database. Undo helps with most mistakes, but it is not a backup.
         </Callout>
       </Section>
 
-      {/* ---------- 3 ---------- */}
-      <Section id="g-update" title="3. Updating a row">
+      {/* ---------- 2 ---------- */}
+      <Section id="g-view" title="2. Viewing and searching (read-only)">
         <P>
-          Start with <Code>set</Code>, <Code>change</Code>, <Code>update</Code> or <Code>modify</Code>. Say which column, which row (after{" "}
-          <Code>of</Code>, <Code>for</Code> or <Code>where</Code>), and the new value (after <Code>to</Code> or <Code>=</Code>).
+          These commands only read data. Results open in a window, and nothing is changed. Start with <Code>show</Code>, <Code>list</Code>, <Code>find</Code>, <Code>get</Code>,
+          <Code>display</Code> or <Code>search</Code>.
         </P>
         <Table
-          head={["You type", "What happens"]}
+          head={["You type", "What you get"]}
           rows={[
-            [<Code>set salary of 13 to 5000</Code>, "Row with ID 13 gets salary 5000."],
-            [<Code>change salary for 13 to 6000</Code>, "Same thing with different words."],
-            [<Code>update salary of user 13 to 7000</Code>, <>The words <Code>user</Code>, <Code>employee</Code> and <Code>id</Code> before the ID are ignored.</>],
-            [<Code>set salary of nirbhay to 8000</Code>, "Finds the row whose name is nirbhay. If several match you pick one (see section 5)."],
-            [<Code>set is_active of 13 to true</Code>, "Sets a true/false column."],
-            [<Code>set salary of all to 5000</Code>, "Changes every row. A warning appears first (see section 6)."],
-            [<Code>set salary of all nirbhay to 5000</Code>, "Changes every row named nirbhay, after a warning."],
+            [<Code>show all</Code>, "Every row (first 200 by default)."],
+            [<Code>show nirbhay</Code>, "Rows whose name is nirbhay (not case sensitive)."],
+            [<Code>show 13</Code>, "The row with ID 13."],
+            [<Code>show name, salary</Code>, "Only those columns."],
+            [<Code>show salary of nirbhay</Code>, "Just the salary column for nirbhay."],
+            [<Code>show where salary &gt; 5000</Code>, "Rows matching a condition (see section 3)."],
+            [<Code>show city paris sorted by salary desc</Code>, "Sorted. Use asc / desc, or \"highest first\" / \"lowest first\"."],
+            [<Code>show where city is paris limit 10</Code>, "At most 10 rows."],
+            [<Code>top 5 by salary</Code>, "The 5 highest salaries. Use bottom 3 by salary for the lowest."],
+            [<><Code>first 10</Code> / <Code>last 5</Code></>, "The first or last rows by ID."],
+            [<Code>show distinct city</Code>, "Each different city once."],
+            [<Code>who has the highest salary</Code>, "The row with the largest salary. Also lowest."],
+          ]}
+        />
+        <P><strong>Counting and maths</strong></P>
+        <Table
+          head={["You type", "What you get"]}
+          rows={[
+            [<Code>how many employees</Code>, <>The number of rows. Also <Code>count</Code>.</>],
+            [<Code>how many are active</Code>, "Counts rows that match."],
+            [<Code>count where salary &gt; 5000</Code>, "Counts with a condition."],
+            [<Code>count by city</Code>, "A count for each city."],
+            [<Code>average salary</Code>, "The average. Also total / sum, min, max, highest, lowest."],
+            [<Code>average salary by city</Code>, "The average for each city."],
+            [<Code>total salary where city is paris</Code>, "A total with a condition."],
           ]}
         />
         <List
           items={[
-            <>One command changes <strong>one column</strong>. To change two columns, run two commands.</>,
-            <>The <strong>name column</strong> and the <strong>primary key column</strong> cannot be changed with a command.</>,
-            <>If the new value is the same as the old one, you will see "0 rows were changed". That is normal and nothing is broken.</>,
+            <>Number maths (sum, average, min, max) only works on number columns.</>,
+            <>Results are capped at 200 rows unless you say <Code>limit N</Code> (up to 1,000).</>,
+            <>Power users can type a plain read-only <Code>select ... from ...</Code> statement. Anything that changes data is refused.</>,
+            <>The magnifier icon at the bottom right is a quick search box that lists matches with their IDs.</>,
+          ]}
+        />
+      </Section>
+
+      {/* ---------- 3 ---------- */}
+      <Section id="g-where" title="3. Conditions: saying which rows">
+        <P>
+          Updates, deletes and searches all use the same way of choosing rows. Put a condition after <Code>where</Code> (or <Code>whose</Code>, <Code>with</Code>, <Code>for</Code>, <Code>of</Code>),
+          or just say the ID or the name.
+        </P>
+        <Table
+          head={["You can say", "Meaning"]}
+          rows={[
+            [<><Code>13</Code>, <Code>id 13</Code>, <Code>user 13</Code></>, "The row with that ID."],
+            [<Code>13, 14 and 15</Code>, "Several IDs at once."],
+            [<><Code>nirbhay</Code>, <Code>named nirbhay</Code></>, "The name column equals nirbhay (any capitals)."],
+            [<><Code>city is paris</Code>, <Code>city = paris</Code>, <Code>city paris</Code></>, "Equals."],
+            [<><Code>salary is not 5000</Code>, <Code>salary != 5000</Code></>, "Not equal."],
+            [<><Code>salary &gt; 5000</Code>, <Code>over</Code>, <Code>above</Code>, <Code>more than</Code>, <Code>greater than</Code></>, "Bigger than."],
+            [<><Code>salary &lt; 5000</Code>, <Code>under</Code>, <Code>below</Code>, <Code>less than</Code></>, "Smaller than."],
+            [<><Code>at least 5000</Code>, <Code>at most 5000</Code></>, <>Greater than or equal / less than or equal (<Code>&gt;=</Code>, <Code>&lt;=</Code>).</>],
+            [<Code>salary between 1000 and 2000</Code>, "In a range."],
+            [<Code>city in delhi, paris</Code>, "One of several values. Also: is one of."],
+            [<Code>first_name contains ni</Code>, "Text contains. Also: does not contain."],
+            [<Code>first_name starts with n</Code>, "Starts with. Also: ends with."],
+            [<><Code>city is empty</Code>, <Code>salary is null</Code></>, "Has no value."],
+            [<><Code>city is not empty</Code>, <Code>has a value</Code></>, "Has a value."],
+            [<><Code>is_active</Code>, <Code>not is_active</Code>, <Code>active</Code>, <Code>inactive</Code></>, "True / false columns."],
+            [<Code>joined_on before 2020-01-01</Code>, "Dates: before and after."],
+            [<><Code>salary &gt; 5000 and city paris</Code></>, "Both must be true."],
+            [<Code>city paris or city delhi</Code>, "Either can be true."],
+          ]}
+        />
+        <List
+          items={[
+            <>Text comparisons ignore capital letters, so <Code>paris</Code> matches <Code>Paris</Code>.</>,
+            <>If you mix <Code>and</Code> and <Code>or</Code>, groups of <Code>and</Code> are kept together: <Code>a and b or c</Code> means (a and b) or c.</>,
+            <>A number written for a number column must really be a number. Otherwise you get a clear error and nothing runs.</>,
           ]}
         />
       </Section>
 
       {/* ---------- 4 ---------- */}
-      <Section id="g-delete" title="4. Deleting a row">
-        <P>Start with <Code>delete</Code>, <Code>remove</Code> or <Code>drop</Code>, then give an ID number or a name.</P>
+      <Section id="g-add" title="4. Adding a row">
+        <P>Start with <Code>add</Code>, <Code>insert</Code>, <Code>create</Code> or <Code>new</Code>, then write each column name followed by its value.</P>
         <Table
           head={["You type", "What happens"]}
           rows={[
-            [<Code>delete 13</Code>, "Deletes the row whose primary key is 13. Safest option."],
-            [<Code>delete user 13</Code>, "Same. The words user / employee / id are ignored."],
-            [<Code>remove id 13</Code>, "Same."],
-            [<Code>delete nirbhay</Code>, "Deletes the row named nirbhay. If several share the name, a list opens so you choose one."],
-            [<Code>delete john smith</Code>, "Names with spaces work here: it looks for the name \"john smith\"."],
-            [<Code>delete all nirbhay</Code>, "Deletes every row named nirbhay, after a warning."],
-            [<Code>delete all</Code>, "Deletes every row in the table, after a warning."],
+            [<Code>add emp_id 20 first_name sara salary 4500</Code>, "Adds one row with those values."],
+            [<Code>insert first_name John Smith city new york</Code>, "Multi-word values work. They stop at the next column name."],
+            [<Code>add first_name "Mary Ann" salary 5k</Code>, "Quotes keep text exactly. 5k means 5000."],
+            [<Code>create user named priya salary 9000</Code>, <><Code>named</Code> / <Code>called</Code> fills the name column.</>],
+            [<Code>add first_name = bob, salary = 300</Code>, "Equals signs and commas are fine."],
+            [<Code>add first_name x is_active</Code>, "A true/false column with no value means true."],
+            [<Code>add first_name x joined_on today</Code>, "Dates can be today or now."],
+            [<Code>add first_name x city null</Code>, "Stores an empty value."],
           ]}
         />
         <List
           items={[
-            <>A number is treated as an <strong>ID</strong>. A word is treated as a <strong>name</strong>.</>,
-            <>Name matching ignores upper/lower case, so <Code>nirbhay</Code> also finds <Code>Nirbhay</Code>.</>,
-            <>If nothing matches you will see "No matching record found" and nothing is changed.</>,
-            <>Every delete can be undone with the Undo arrow (see section 8).</>,
+            <>Columns you skip are left to the database's default (usually empty). An auto-numbered ID fills itself in.</>,
+            <>An unknown column name is reported with a suggestion: "Did you mean first_name?"</>,
+            <>One row per command.</>,
           ]}
         />
       </Section>
 
       {/* ---------- 5 ---------- */}
-      <Section id="g-same" title="5. Several people with the same name">
+      <Section id="g-update" title="5. Updating rows">
         <P>
-          If you run <Code>delete nirbhay</Code> or <Code>set salary of nirbhay to 5000</Code> and more than one row has that name, TurtleDB will{" "}
-          <strong>not</strong> guess. Nothing is changed. Instead, a window opens that lists every matching row with all its columns.
+          Start with <Code>set</Code>, <Code>change</Code>, <Code>update</Code>, <Code>modify</Code> or <Code>edit</Code>. Say the column, the rows, and the new value (after <Code>to</Code> or <Code>=</Code>).
         </P>
-        <List
-          items={[
-            <>Use the <strong>filter box</strong> to narrow the list by any value (ID, salary, and so on).</>,
-            <>Click <strong>Delete this one</strong> (or <strong>Update this one</strong>) on the row you mean. Only that row changes.</>,
-            <>Click <strong>Cancel</strong> to close the window without changing anything.</>,
-            <>The list shows up to <strong>100</strong> rows. If more than 100 match, you are asked to be more specific, for example by using the ID.</>,
+        <Table
+          head={["You type", "What happens"]}
+          rows={[
+            [<Code>set salary of 13 to 5000</Code>, "Row 13 gets salary 5000."],
+            [<Code>change salary for nirbhay to 6000</Code>, "The row named nirbhay. If several match you choose one (section 7)."],
+            [<Code>change nirbhay's salary to 6000</Code>, "Same, said the natural way."],
+            [<Code>set salary to 5000 where id 13</Code>, "Condition at the end."],
+            [<Code>set salary 5000 where id 13</Code>, <>The word <Code>to</Code> is optional when there is no other "to".</>],
+            [<Code>set salary of 13 to 5000 and city to delhi</Code>, "Change several columns of one row."],
+            [<Code>set first_name of 13 to John Smith</Code>, "Multi-word values keep their capitals."],
+            [<Code>set salary to 100 where salary &lt; 50</Code>, "Every row that matches, after a warning (section 8)."],
+            [<Code>set all salaries to 5000</Code>, "Every row, after a warning."],
+            [<Code>set is_active of 13 to yes</Code>, "True/false columns."],
+            [<Code>set city of 13 to null</Code>, "Clear a value."],
           ]}
         />
-        <Callout kind="info">
-          Tip: the fastest and safest way to hit exactly one row is always the ID, for example <Code>delete 13</Code>.
-        </Callout>
+        <P><strong>Changing by an amount</strong></P>
+        <Table
+          head={["You type", "What happens"]}
+          rows={[
+            [<Code>increase salary of 13 by 500</Code>, "Adds 500. Also raise, boost, bump."],
+            [<Code>decrease salary by 10% where city is paris</Code>, "Takes off 10%. Also reduce, lower, cut."],
+            [<Code>raise everyone's salary by 5%</Code>, "Every row, after a warning."],
+            [<Code>add 500 to salary of 13</Code>, "Same as increase."],
+            [<Code>double salary of 13</Code>, "Also triple and halve."],
+          ]}
+        />
+        <List
+          items={[
+            <>You must say which rows (an ID, a name, a condition, or <Code>all</Code>). Otherwise TurtleDB asks instead of changing everything.</>,
+            <>The primary key column cannot be changed with a command.</>,
+            <>Amount changes only work on number columns. Whole-number columns are rounded.</>,
+            <>If the new value equals the old one you will see "0 rows were changed". That is normal.</>,
+          ]}
+        />
       </Section>
 
       {/* ---------- 6 ---------- */}
-      <Section id="g-all" title='6. Changing many rows with "all"'>
+      <Section id="g-delete" title="6. Deleting rows">
+        <P>Start with <Code>delete</Code>, <Code>remove</Code> or <Code>erase</Code> and say which rows, using the same conditions as in section 3.</P>
+        <Table
+          head={["You type", "What happens"]}
+          rows={[
+            [<Code>delete 13</Code>, "Deletes the row with ID 13. The safest way."],
+            [<Code>delete nirbhay</Code>, "Deletes the row named nirbhay. If several match, you choose one."],
+            [<Code>delete john smith</Code>, "Names with spaces work."],
+            [<Code>delete 13, 14 and 15</Code>, "Deletes several IDs, after a warning."],
+            [<Code>delete where salary &lt; 1000</Code>, "Deletes every matching row, after a warning showing how many."],
+            [<Code>delete salary under 1000 and city paris</Code>, "Several conditions."],
+            [<Code>delete inactive</Code>, "True/false shortcut, after a warning."],
+            [<Code>delete all nirbhay</Code>, "Every row with that name, after a warning."],
+            [<Code>delete all</Code>, <>Every row in the table, after a warning. Also <Code>truncate</Code>, <Code>clear</Code>, <Code>wipe the table</Code>.</>],
+          ]}
+        />
+        <List
+          items={[
+            <>Every delete can be undone. Bulk deletes are limited in size (section 8).</>,
+            <>If nothing matches you see "No matching record found" and nothing changes.</>,
+            <><Code>drop table</Code> and <Code>drop database</Code> are blocked on purpose. To empty a table say <Code>delete all</Code>.</>,
+          ]}
+        />
+      </Section>
+
+      {/* ---------- 7 ---------- */}
+      <Section id="g-same" title="7. Several rows with the same name">
         <P>
-          Add the word <Code>all</Code> (or <Code>every</Code> / <Code>everything</Code>) when you really want to change many rows at once. TurtleDB first counts
-          the rows, then shows a red warning with the exact command. Nothing happens until you click <strong>Yes, run it</strong>.
+          Commands that point at a single row by ID or name (<Code>delete nirbhay</Code>, <Code>set salary of nirbhay to 5000</Code>) never guess. If more than one row matches,
+          nothing is changed and a window lists every match with all its columns.
         </P>
-        <Table
-          head={["Command", "Effect"]}
-          rows={[
-            [<Code>delete all</Code>, "Deletes the ENTIRE table's rows."],
-            [<Code>delete all nirbhay</Code>, "Deletes every row with that name."],
-            [<Code>delete everything</Code>, "Same as delete all."],
-            [<Code>set salary of all to 5000</Code>, "Updates the ENTIRE table."],
-            [<Code>set salary of all nirbhay to 5000</Code>, "Updates every row with that name."],
+        <List
+          items={[
+            <>Use the <strong>filter box</strong> to narrow the list by any value.</>,
+            <>Click <strong>Delete this one</strong> (or <strong>Update this one</strong>) on the row you mean. Only that row changes.</>,
+            <><strong>Cancel</strong> closes the window without changing anything.</>,
+            <>The list shows up to 100 rows. If more match, you are asked to be more specific, for example with the ID.</>,
           ]}
         />
-        <Table
-          head={["Size limit", "Why"]}
-          rows={[
-            ["Bulk delete: up to 20,000 rows", "Undo can fully restore this many rows safely."],
-            ["Bulk update: up to 2,000 rows", "Undo restores each row one by one."],
-            ["Bulk update needs a primary key", "Without a key Undo cannot tell which row is which, so it refuses."],
-          ]}
-        />
-        <Callout kind="warn">
-          Above these limits TurtleDB refuses the command and changes nothing. Take a database backup and use your own SQL tool for jobs that big.
+        <Callout kind="info">
+          Rule of thumb: an ID or a name means <strong>one row</strong> (you pick if there are several). A wider condition such as <Code>where salary &lt; 1000</Code>, a list of IDs, or the word <Code>all</Code> means <strong>many rows</strong> and always shows a warning first.
         </Callout>
       </Section>
 
-      {/* ---------- 7 ---------- */}
-      <Section id="g-columns" title="7. Adding and removing columns">
-        <P><strong>Add a column</strong>: <Code>add column</Code> or <Code>create column</Code>, then the new name, then an optional type.</P>
-        <Table
-          head={["You type", "What happens"]}
-          rows={[
-            [<Code>add column age</Code>, "Adds a text column (VARCHAR(255)) because no type was given."],
-            [<Code>create column age INT</Code>, "Adds a whole-number column."],
-            [<Code>add new column city VARCHAR(100)</Code>, "Adds a text column up to 100 characters."],
-            [<Code>add column joined DATE</Code>, "Adds a date column."],
-            [<Code>add column bonus FLOAT</Code>, "Adds a decimal-number column."],
-            [<Code>add column active BOOLEAN</Code>, "Adds a true/false column."],
-          ]}
-        />
-        <P>Common types: <Code>INT</Code>, <Code>BIGINT</Code>, <Code>FLOAT</Code>, <Code>NUMERIC</Code>, <Code>TEXT</Code>, <Code>VARCHAR(n)</Code>, <Code>BOOLEAN</Code>, <Code>DATE</Code>, <Code>TIMESTAMP</Code>. The exact list depends on your database (PostgreSQL, MySQL or SQLite).</P>
-        <P><strong>Remove a column</strong>: <Code>drop column</Code>, <Code>delete column</Code> or <Code>remove column</Code>, then the column name.</P>
-        <Table
-          head={["You type", "What happens"]}
-          rows={[
-            [<Code>drop column age</Code>, "Removes the age column and all its values, after a warning."],
-            [<Code>remove column city</Code>, "Same."],
-          ]}
-        />
-        <List
-          items={[
-            <>Before the column is removed, TurtleDB saves every value in it. <strong>Undo recreates the column and puts the values back.</strong></>,
-            <>The <strong>primary key column</strong> and a table's <strong>only column</strong> cannot be dropped.</>,
-            <>Tables with more than <strong>5,000 rows</strong> are refused, because Undo could not restore them safely.</>,
-            <>Undo restores the name, type and values. It does not restore defaults, constraints or indexes.</>,
-            <>If a column with that name already exists you will see an error when adding it.</>,
-          ]}
-        />
-      </Section>
-
       {/* ---------- 8 ---------- */}
-      <Section id="g-undo" title="8. Undo and Redo">
-        <P>Use the curved arrows at the top left. Undo reverses the most recent change. Redo applies it again.</P>
+      <Section id="g-all" title='8. "All" and bulk changes'>
+        <P>
+          When a command can change many rows (<Code>all</Code>, <Code>every</Code>, <Code>everything</Code>, a wide condition, or a list of IDs), TurtleDB first counts the rows and shows a red warning
+          with the exact command. Nothing runs until you click <strong>Yes, run it</strong>.
+        </P>
         <Table
-          head={["Action", "Undo does"]}
+          head={["Size limit", "Why"]}
           rows={[
-            ["Add a row", "Deletes that row."],
-            ["Update a row", "Puts the old value back."],
-            ["Delete a row", "Inserts the row again."],
-            ["Delete all / update all", "Restores every affected row (within the size limits)."],
-            ["Add a column", "Drops the column."],
-            ["Drop a column", "Recreates the column and restores its values."],
-          ]}
-        />
-        <List
-          items={[
-            <>History is kept <strong>per table</strong> and is cleared when you switch tables, disconnect or close the app.</>,
-            <>If Undo or Redo stops halfway (for example the connection drops) it tells you which step failed. Click the arrow again to continue from that step.</>,
-            <>If other people change the same rows while you work, Undo may not match their changes. You will see a warning when this is detected.</>,
+            ["Bulk delete: up to 20,000 rows", "Undo can restore this many rows safely."],
+            ["Bulk update: up to 2,000 rows", "Undo restores each row one by one."],
+            ["Bulk update needs a primary key", "Without one, Undo cannot tell the rows apart, so it refuses."],
           ]}
         />
         <Callout kind="warn">
-          Undo is a safety net, not a backup. It only knows about changes made in this session through TurtleDB.
+          Above these limits TurtleDB refuses and changes nothing. Take a backup and use your own SQL tool for jobs that big.
         </Callout>
       </Section>
 
       {/* ---------- 9 ---------- */}
-      <Section id="g-safety" title="9. Built-in safety rules">
+      <Section id="g-columns" title="9. Adding, removing and renaming columns">
+        <P><strong>Add a column</strong>: <Code>add column</Code>, then the name, then an optional type.</P>
         <Table
-          head={["Situation", "What TurtleDB does"]}
+          head={["You type", "What happens"]}
           rows={[
-            ["Name matches several rows", "Nothing runs. You choose one row from a list."],
-            ["More than 100 rows match a name", "Blocked. Use the ID or be more specific."],
-            ["Command uses \"all\"", "Counts rows, shows a red warning, waits for your confirmation."],
-            ["Drop a column", "Shows a red warning first, saves values for Undo."],
-            ["Drop the primary key or the only column", "Blocked."],
-            ["Too many rows to undo safely", "Blocked. Nothing is changed."],
-            ["Nothing matches", "Reports \"No matching record\". Nothing is changed."],
-            ["Single-row change", "Limited to exactly one row at the database level, even if the table has duplicates."],
+            [<Code>add column city</Code>, "Adds a text column (no type given)."],
+            [<Code>add column age int</Code>, "A whole-number column."],
+            [<Code>add column nickname varchar(100)</Code>, "Text up to 100 characters."],
+            [<Code>add column notes long text</Code>, "Unlimited text."],
+            [<Code>add column rating decimal</Code>, "A decimal number such as 4.75."],
+            [<Code>add column vip boolean default true</Code>, "True/false with a default."],
+            [<Code>add column score number not null default 0</Code>, "Required, starting at 0."],
+            [<Code>add column joined at timestamp</Code>, <>Two words become <Code>joined_at</Code>.</>],
           ]}
         />
-        <P>
-          These guards help, but you remain responsible for every command. Read the command shown in the warning window before you confirm it, and check
-          which database and table you are connected to.
-        </P>
+        <Table
+          head={["Say", "Becomes"]}
+          rows={[
+            ["text, string, varchar, varchar(n)", "Text (VARCHAR 255, or the length you give)"],
+            ["long text, notes, paragraph", "TEXT (unlimited)"],
+            ["int, integer, number, whole", "INT"],
+            ["bigint", "BIGINT"],
+            ["decimal, money, price, amount", "DECIMAL(12,2)"],
+            ["float, double, real", "Floating-point number"],
+            ["boolean, bool, flag", "BOOLEAN"],
+            ["date, time, datetime, timestamp", "DATE, TIME, TIMESTAMP"],
+            ["uuid, json", "UUID / JSON where the database supports it"],
+          ]}
+        />
+        <P><strong>Drop a column</strong>: <Code>drop column city</Code> (also <Code>delete column</Code> / <Code>remove column</Code>). A warning appears first. TurtleDB saves every value so <strong>Undo recreates the column with its values</strong>.</P>
+        <P><strong>Rename a column</strong>: <Code>rename column city to town</Code> or <Code>rename city to town</Code>.</P>
+        <List
+          items={[
+            <>The primary key column and a table's only column cannot be dropped.</>,
+            <>Dropping is limited to tables of 5,000 rows or fewer so Undo can restore it.</>,
+            <>Undo restores the name, type and values, but not defaults, constraints or indexes.</>,
+            <>Column names use letters, numbers and underscores. A misspelt type word is caught ("Did you mean integer?").</>,
+          ]}
+        />
       </Section>
 
       {/* ---------- 10 ---------- */}
-      <Section id="g-browse" title="10. Searching and browsing">
-        <List
-          items={[
-            <><strong>Tabs</strong> at the bottom switch between tables. The green dot shows you are connected.</>,
-            <><strong>Pages</strong>: the grid shows 50 rows at a time. Use the page controls under the grid to move on.</>,
-            <><strong>Search</strong>: click the magnifier icon at the bottom right, type a name or ID, and press <Code>Enter</Code>. A window lists up to 20 matches and shows the primary key so identical names can be told apart.</>,
-            <><strong>Debug</strong> (top bar): shows every SQL statement TurtleDB ran, in green for success and red for errors.</>,
-            <><strong>Sun / moon</strong> switch (top right): changes between light and dark mode.</>,
-            <><strong>Disconnect</strong>: returns to the database selection screen. Undo history is cleared.</>,
+      <Section id="g-undo" title="10. Undo and Redo">
+        <P>Use the curved arrows at the top left, or type <Code>undo</Code> / <Code>redo</Code>.</P>
+        <Table
+          head={["Action", "Undo does"]}
+          rows={[
+            ["Add a row", "Deletes that row."],
+            ["Update rows (any number of columns)", "Puts every old value back."],
+            ["Delete a row or many rows", "Inserts them again."],
+            ["Add a column", "Drops it."],
+            ["Drop a column", "Recreates it and restores its values."],
+            ["Rename a column", "Renames it back."],
           ]}
         />
+        <List
+          items={[
+            <>Viewing and searching are read-only and have nothing to undo.</>,
+            <>History is kept per table and cleared when you switch tables, disconnect or close the app.</>,
+            <>If Undo or Redo stops halfway (for example the connection drops), it tells you which step failed. Click the arrow again to continue from that step.</>,
+            <>If other people change the same rows while you work, Undo may not match their changes. TurtleDB warns you when it detects this.</>,
+          ]}
+        />
+        <Callout kind="warn">Undo is a safety net, not a backup. It only knows about changes made in this session through TurtleDB.</Callout>
       </Section>
 
       {/* ---------- 11 ---------- */}
-      <Section id="g-cheat" title="11. Cheat sheet">
+      <Section id="g-safety" title="11. Built-in safety rules">
         <Table
-          head={["I want to...", "Type"]}
+          head={["Situation", "What TurtleDB does"]}
           rows={[
-            ["Add a person", <Code>add emp_id 20 first_name sara salary 4500</Code>],
-            ["Change one person's salary by ID", <Code>set salary of 20 to 4800</Code>],
-            ["Change one person's salary by name", <Code>set salary of sara to 4800</Code>],
-            ["Turn a true/false column on", <Code>set is_active of 20 to true</Code>],
-            ["Delete one person by ID", <Code>delete 20</Code>],
-            ["Delete one person by name", <Code>delete sara</Code>],
-            ["Delete everyone with a name", <Code>delete all sara</Code>],
-            ["Empty the whole table", <Code>delete all</Code>],
-            ["Give everyone the same value", <Code>set salary of all to 1000</Code>],
-            ["Add a column", <Code>add column city VARCHAR(100)</Code>],
-            ["Remove a column", <Code>drop column city</Code>],
-            ["Reverse my last change", "Click the Undo arrow"],
+            ["An ID or name matches several rows", "Nothing runs. You choose one row from a list."],
+            ["A command could change many rows", "Counts them, shows a red warning with the exact command, waits for your confirmation."],
+            ["Drop a column", "Red warning first. Values are saved for Undo."],
+            ["Drop the primary key, drop a table or database", "Blocked."],
+            ["Too many rows for Undo to restore", "Blocked. Nothing is changed."],
+            ["Unknown column, bad number, unclear command", "A clear message with a suggestion. Nothing is changed."],
+            ["A one-row command", "Limited to exactly one row at the database level, even if the table has duplicates."],
+            ["Values with quotes or special characters", "Escaped safely. Typed text can never run as SQL."],
           ]}
         />
+        <P>
+          These guards help, but you remain responsible for every command. Read the command shown in the warning window before you confirm, and check which database and table you are connected to.
+        </P>
       </Section>
 
       {/* ---------- 12 ---------- */}
-      <Section id="g-errors" title="12. Messages you may see">
+      <Section id="g-cheat" title="12. Cheat sheet">
         <Table
-          head={["Message", "What it means / what to do"]}
+          head={["I want to...", "Type"]}
           rows={[
-            ["Could not understand the action.", <>Start with add / insert / create, set / change / update / modify, or delete / remove / drop.</>],
-            ["Please select a table first.", "Click a table tab at the bottom."],
-            ["No columns found.", "In an add command, include at least one real column name."],
-            ["No column to update.", "Name the column you want to change (not the name or ID column)."],
-            ["No new value found.", <>Put the value after <Code>to</Code>, for example <Code>set salary of 13 to 5000</Code>.</>],
-            ["No target row identified.", <>Say which row: <Code>of 13</Code> or <Code>of sara</Code>.</>],
-            ["Who to delete?", <>Add an ID or a name: <Code>delete 13</Code>.</>],
-            ["Value 'x' is not a valid number.", "That column holds numbers. Type digits only."],
-            ["No matching record found.", "Nothing matched. Check the ID or name in the grid. Nothing was changed."],
-            ["Safety Block: ...", "TurtleDB refused the command to protect your data. The message says why. Nothing was changed."],
-            ["0 rows were changed", "The row matched but the value was already the same."],
-            ["Undo stopped at step X", "Something failed midway. Fix the cause (for example reconnect) and click Undo again to continue."],
+            ["See everything", <Code>show all</Code>],
+            ["Find someone", <Code>find sara</Code>],
+            ["See the top earners", <Code>top 5 by salary</Code>],
+            ["Count rows", <Code>how many employees</Code>],
+            ["Average of a column", <Code>average salary by city</Code>],
+            ["Add a person", <Code>add emp_id 20 first_name sara salary 4500</Code>],
+            ["Change one salary", <Code>set salary of 20 to 4800</Code>],
+            ["Change two things", <Code>set salary of 20 to 4800 and city to delhi</Code>],
+            ["Give everyone a raise", <Code>increase salary by 10% for all</Code>],
+            ["Fix many rows", <Code>set is_active to false where salary &lt; 1000</Code>],
+            ["Delete one person", <Code>delete 20</Code>],
+            ["Delete by condition", <Code>delete where city is paris</Code>],
+            ["Empty the table", <Code>delete all</Code>],
+            ["Add a column", <Code>add column city varchar(100)</Code>],
+            ["Rename a column", <Code>rename column city to town</Code>],
+            ["Remove a column", <Code>drop column city</Code>],
+            ["Reverse my last change", <Code>undo</Code>],
           ]}
         />
       </Section>
 
       {/* ---------- 13 ---------- */}
-      <Section id="g-limits" title="13. What is not supported">
+      <Section id="g-errors" title="13. Messages you may see">
+        <Table
+          head={["Message", "What it means / what to do"]}
+          rows={[
+            ["I don't know the word \"...\". Did you mean ...?", "A command word looks misspelt."],
+            ["I don't see a column called \"...\"", "Check the name in the grid header. Suggestions and the column list are shown."],
+            ["\"x\" is not a number, but column ... holds numbers", "Use digits for number columns."],
+            ["Which rows? / Which rows should I delete?", "Add an ID, a name, a condition or the word all."],
+            ["I couldn't tell what to change", <>Say the column and the new value: <Code>set salary of 13 to 5000</Code>.</>],
+            ["No matching record found", "Nothing matched. Nothing was changed."],
+            ["Safety Block: ...", "TurtleDB refused to protect your data. The message says why. Nothing was changed."],
+            ["0 rows were changed", "The row matched but the value was already the same."],
+            ["... is the primary key", "ID columns cannot be changed or dropped from here."],
+            ["Undo stopped at step X", "Something failed midway. Fix the cause (for example reconnect) and click Undo again to continue."],
+          ]}
+        />
+      </Section>
+
+      {/* ---------- 14 ---------- */}
+      <Section id="g-limits" title="14. What is not supported yet">
         <List
           items={[
-            <>Raw SQL typed into the command bar is not supported. Use the plain-English commands above.</>,
-            <>Values with <strong>spaces</strong> (for example a full name in an add or update command). Use one word such as <Code>john_smith</Code>. The one exception is <Code>delete</Code>, which accepts names with spaces.</>,
-            <>Text is saved in <strong>lowercase</strong>.</>,
-            <>One column per update command.</>,
-            <>Renaming columns, changing column types, dropping or creating whole tables and databases. These can never be undone by TurtleDB, so they are not offered.</>,
-            <>Working on more than one table in a single command.</>,
-            <>Changing the name column or the primary key column with a command.</>,
+            <>Raw SQL that changes data. Only plain-English commands and read-only <Code>select</Code> statements are accepted.</>,
+            <>Creating, renaming or dropping tables and databases, joins, and commands that span more than one table.</>,
+            <>Changing a column's type, adding several rows in one command, and editing the primary key.</>,
+            <>One command changes one table. Updates can set several columns at once.</>,
+            <>Very large changes: above the size limits in section 8 and section 9 TurtleDB refuses rather than risk an Undo that cannot restore everything.</>,
           ]}
         />
         <P>
-          For anything not listed here, use your database's own tools, and always take a backup first.
+          No translator can be perfect: if a sentence is ambiguous TurtleDB asks or refuses rather than guessing. For anything not listed here, use your database's own tools, and always take a backup first.
         </P>
       </Section>
     </div>
