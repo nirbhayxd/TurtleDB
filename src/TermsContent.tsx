@@ -1,12 +1,12 @@
 // TermsContent.tsx
-// Terms of Use, Disclaimer & Privacy Policy for TurtleDB.
+// Terms of Use, Disclaimer & Privacy Policy for VerbaDB.
 // EDIT THE CONSTANTS BELOW before you ship.
 
-const APP_NAME = "TurtleDB";
-const OWNER = "[YOUR NAME / COMPANY]";
-const CONTACT_EMAIL = "[YOUR EMAIL]";
-const JURISDICTION = "[YOUR COUNTRY / STATE]"; // e.g. "Maharashtra, India"
-const EFFECTIVE_DATE = "[DATE]"; // e.g. "1 January 2027"
+const APP_NAME = "VerbaDB";
+const OWNER = "[Nirbhay Rodpalkar / Sarthak Tandel]";
+const CONTACT_EMAIL = "[nirbhayrodpalkar14@gmail.com]";
+const JURISDICTION = "[India/ Maharashtra]"; 
+const EFFECTIVE_DATE = "[09-12-2026]"; 
 const VERSION = "1.0";
 
 type Colors = { text: string; textMuted: string; danger: string; border: string };
