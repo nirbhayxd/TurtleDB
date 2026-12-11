@@ -1,10 +1,10 @@
 <div align="center">
 
-#  TurtleDB
+#  VerbaDB
 
 **The Open-Source Database Manager.**
 
-TurtleDB is a modern desktop application that lets you interact with your databases using natural language. 
+VerbaDB is a modern desktop application that lets you interact with your databases using natural language. 
 Forget complex SQL syntax—just tell the app what to do, and it translates your words into safe, actionable SQL.
 
 [![Tauri](https://img.shields.io/badge/Tauri-2.0-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app/)
@@ -17,13 +17,13 @@ Forget complex SQL syntax—just tell the app what to do, and it translates your
 
 ---
 
-##  What is TurtleDB?
+##  What is VerbaDB?
 
-TurtleDB is not just another database GUI. It is a bridge between human language and raw SQL. 
+VerbaDB is not just another database GUI. It is a bridge between human language and raw SQL. 
 
-Built with **Rust** for native performance and **React** for a beautiful UI, TurtleDB provides an Excel-like spreadsheet interface to view and edit your data, while packing a powerful AI-like parser in the command bar.
+Built with **Rust** for native performance and **React** for a beautiful UI, VerbaDB provides an Excel-like spreadsheet interface to view and edit your data, while packing a powerful AI-like parser in the command bar.
 
-Whether you are a beginner who doesn't know SQL, or a senior developer who wants to save time, TurtleDB makes database management incredibly fast and safe.
+Whether you are a beginner who doesn't know SQL, or a senior developer who wants to save time, VerbaDB makes database management incredibly fast and safe.
 
 ---
 
@@ -41,7 +41,7 @@ Whether you are a beginner who doesn't know SQL, or a senior developer who wants
 
 ## ⚙️ How it Works (Architecture)
 
-TurtleDB is split into two main parts:
+VerbaDB is split into two main parts:
 
 1. **The Rust Backend (`src-tauri`)**: 
    - Uses `sqlx` to handle direct, secure connections to your databases.
@@ -56,7 +56,7 @@ TurtleDB is split into two main parts:
 
 ##  Installation (For Regular Users)
 
-You don't need to know how to code to use TurtleDB. 
+You don't need to know how to code to use VerbaDB. 
 
 1. Go to the **[Releases](../../releases)** tab on the right side of this page.
 2. Download the installer for your operating system:
@@ -65,7 +65,7 @@ You don't need to know how to code to use TurtleDB.
    - **macOS**: `.dmg`
 3. Install, launch, agree to the terms, and connect your database!
 
-> **⚠️ WARNING:** TurtleDB executes raw SQL. **If you delete your database while running a command using this app, we are not responsible for it.** Always create a backup of your database before performing destructive operations.
+> **⚠️ WARNING:** VerbaDB executes raw SQL. **If you delete your database while running a command using this app, we are not responsible for it.** Always create a backup of your database before performing destructive operations.
 ---
 
 <div align="center">
@@ -74,7 +74,7 @@ You don't need to know how to code to use TurtleDB.
 
 If Turtle DV helped you, please give it a star! It means a lot.
 
-[![Star History Chart](https://api.star-history.com/svg?repos=nirbhayxd/TurtleDB&type=Date)](https://star-history.com/#nirbhayxd/TurtleDB&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=nirbhayxd/VerbaDB&type=Date)](https://star-history.com/#nirbhayxd/VerbaDB&Date)
 
 </div>
 ---
