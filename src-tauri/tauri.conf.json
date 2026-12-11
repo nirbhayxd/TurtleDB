@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TurtleDB",
+  "productName": "VerbaDB",
   "version": "0.1.0",
-  "identifier": "com.nirbhay.dbstudio",
+  "identifier": "com.nirbhay.verbadb",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
