@@ -1,5 +1,5 @@
 // GuideContent.tsx
-// Full user guide for TurtleDB. Shown inside the "Guide" popup in App.tsx.
+// Full user guide for VerbaDB. Shown inside the "Guide" popup in App.tsx.
 
 import type { ReactNode } from "react";
 
@@ -101,7 +101,7 @@ export default function GuideContent({ c }: { c: Colors }) {
       <Section id="g-basics" title="1. The basics">
         <P>
           Choose a table from the tabs at the bottom, type a plain-English command, and press <Code>Enter</Code> or click <Code>Run Command</Code>.
-          TurtleDB turns your sentence into SQL, checks it against your table's real columns, and runs it. You never have to write SQL.
+          VerbaDB turns your sentence into SQL, checks it against your table's real columns, and runs it. You never have to write SQL.
         </P>
         <List
           items={[
@@ -110,7 +110,7 @@ export default function GuideContent({ c }: { c: Colors }) {
             <>The name <Code>id</Code> means the primary key, and <Code>name</Code> means the table's name column.</>,
             <>Polite words are ignored: <Code>please add ...</Code>, <Code>can you delete 13</Code>.</>,
             <>You can type <Code>undo</Code> or <Code>redo</Code> as a command, as well as using the arrows.</>,
-            <>If you mistype a column or a command word, TurtleDB says what it could not find and suggests the closest match. It never guesses silently.</>,
+            <>If you mistype a column or a command word, VerbaDB says what it could not find and suggests the closest match. It never guesses silently.</>,
             <><Code>Debug</Code> (top bar) shows the exact SQL for every command and how many rows it changed.</>,
           ]}
         />
@@ -274,7 +274,7 @@ export default function GuideContent({ c }: { c: Colors }) {
         />
         <List
           items={[
-            <>You must say which rows (an ID, a name, a condition, or <Code>all</Code>). Otherwise TurtleDB asks instead of changing everything.</>,
+            <>You must say which rows (an ID, a name, a condition, or <Code>all</Code>). Otherwise VerbaDB asks instead of changing everything.</>,
             <>The primary key column cannot be changed with a command.</>,
             <>Amount changes only work on number columns. Whole-number columns are rounded.</>,
             <>If the new value equals the old one you will see "0 rows were changed". That is normal.</>,
@@ -330,7 +330,7 @@ export default function GuideContent({ c }: { c: Colors }) {
       {/* ---------- 8 ---------- */}
       <Section id="g-all" title='8. "All" and bulk changes'>
         <P>
-          When a command can change many rows (<Code>all</Code>, <Code>every</Code>, <Code>everything</Code>, a wide condition, or a list of IDs), TurtleDB first counts the rows and shows a red warning
+          When a command can change many rows (<Code>all</Code>, <Code>every</Code>, <Code>everything</Code>, a wide condition, or a list of IDs), VerbaDB first counts the rows and shows a red warning
           with the exact command. Nothing runs until you click <strong>Yes, run it</strong>.
         </P>
         <Table
@@ -342,7 +342,7 @@ export default function GuideContent({ c }: { c: Colors }) {
           ]}
         />
         <Callout kind="warn">
-          Above these limits TurtleDB refuses and changes nothing. Take a backup and use your own SQL tool for jobs that big.
+          Above these limits VerbaDB refuses and changes nothing. Take a backup and use your own SQL tool for jobs that big.
         </Callout>
       </Section>
 
@@ -376,7 +376,7 @@ export default function GuideContent({ c }: { c: Colors }) {
             ["uuid, json", "UUID / JSON where the database supports it"],
           ]}
         />
-        <P><strong>Drop a column</strong>: <Code>drop column city</Code> (also <Code>delete column</Code> / <Code>remove column</Code>). A warning appears first. TurtleDB saves every value so <strong>Undo recreates the column with its values</strong>.</P>
+        <P><strong>Drop a column</strong>: <Code>drop column city</Code> (also <Code>delete column</Code> / <Code>remove column</Code>). A warning appears first. VerbaDB saves every value so <strong>Undo recreates the column with its values</strong>.</P>
         <P><strong>Rename a column</strong>: <Code>rename column city to town</Code> or <Code>rename city to town</Code>.</P>
         <List
           items={[
@@ -407,16 +407,16 @@ export default function GuideContent({ c }: { c: Colors }) {
             <>Viewing and searching are read-only and have nothing to undo.</>,
             <>History is kept per table and cleared when you switch tables, disconnect or close the app.</>,
             <>If Undo or Redo stops halfway (for example the connection drops), it tells you which step failed. Click the arrow again to continue from that step.</>,
-            <>If other people change the same rows while you work, Undo may not match their changes. TurtleDB warns you when it detects this.</>,
+            <>If other people change the same rows while you work, Undo may not match their changes. VerbaDB warns you when it detects this.</>,
           ]}
         />
-        <Callout kind="warn">Undo is a safety net, not a backup. It only knows about changes made in this session through TurtleDB.</Callout>
+        <Callout kind="warn">Undo is a safety net, not a backup. It only knows about changes made in this session through VerbaDB.</Callout>
       </Section>
 
       {/* ---------- 11 ---------- */}
       <Section id="g-safety" title="11. Built-in safety rules">
         <Table
-          head={["Situation", "What TurtleDB does"]}
+          head={["Situation", "What VerbaDB does"]}
           rows={[
             ["An ID or name matches several rows", "Nothing runs. You choose one row from a list."],
             ["A command could change many rows", "Counts them, shows a red warning with the exact command, waits for your confirmation."],
@@ -470,7 +470,7 @@ export default function GuideContent({ c }: { c: Colors }) {
             ["Which rows? / Which rows should I delete?", "Add an ID, a name, a condition or the word all."],
             ["I couldn't tell what to change", <>Say the column and the new value: <Code>set salary of 13 to 5000</Code>.</>],
             ["No matching record found", "Nothing matched. Nothing was changed."],
-            ["Safety Block: ...", "TurtleDB refused to protect your data. The message says why. Nothing was changed."],
+            ["Safety Block: ...", "VerbaDB refused to protect your data. The message says why. Nothing was changed."],
             ["0 rows were changed", "The row matched but the value was already the same."],
             ["... is the primary key", "ID columns cannot be changed or dropped from here."],
             ["Undo stopped at step X", "Something failed midway. Fix the cause (for example reconnect) and click Undo again to continue."],
@@ -486,11 +486,11 @@ export default function GuideContent({ c }: { c: Colors }) {
             <>Creating, renaming or dropping tables and databases, joins, and commands that span more than one table.</>,
             <>Changing a column's type, adding several rows in one command, and editing the primary key.</>,
             <>One command changes one table. Updates can set several columns at once.</>,
-            <>Very large changes: above the size limits in section 8 and section 9 TurtleDB refuses rather than risk an Undo that cannot restore everything.</>,
+            <>Very large changes: above the size limits in section 8 and section 9 VerbaDB refuses rather than risk an Undo that cannot restore everything.</>,
           ]}
         />
         <P>
-          No translator can be perfect: if a sentence is ambiguous TurtleDB asks or refuses rather than guessing. For anything not listed here, use your database's own tools, and always take a backup first.
+          No translator can be perfect: if a sentence is ambiguous VerbaDB asks or refuses rather than guessing. For anything not listed here, use your database's own tools, and always take a backup first.
         </P>
       </Section>
     </div>
