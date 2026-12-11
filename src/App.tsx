@@ -5,6 +5,7 @@ import { AgGridReact } from "ag-grid-react";
 import type { Table } from "./types";
 import TermsContent from "./TermsContent";
 import GuideContent from "./GuideContent";
+import { parseCommand, ParseError, type Intent } from "./nlToSql";
 
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-alpine.css";
@@ -12,6 +13,25 @@ import "./App.css";
 
 type DbType = "postgres" | "mysql" | "sqlite" | "custom";
 type Theme = "light" | "dark";
+
+const TERMS_URL = "https://turtledatabase.vercel.app/terms";
+const TERMS_STORAGE_KEY = "turtledb_terms_accepted_v1"; // bump the version (v2...) to ask everyone to accept again
+
+const hasAcceptedTerms = (): boolean => {
+  try { return localStorage.getItem(TERMS_STORAGE_KEY) === "yes"; } catch { return false; }
+};
+const saveTermsAccepted = () => {
+  try { localStorage.setItem(TERMS_STORAGE_KEY, "yes"); } catch { /* storage unavailable: ask again next time */ }
+};
+
+// Opens a link in the user's normal browser (needs the Tauri "opener" plugin, see setup notes)
+const openExternal = async (url: string) => {
+  try {
+    await invoke("plugin:opener|open_url", { url });
+  } catch {
+    try { window.open(url, "_blank"); } catch { /* ignore */ }
+  }
+};
 type SqlHistory = { label: string, undoQueries: string[], redoQueries: string[], schemaChange?: boolean, undoFrom?: number, redoFrom?: number };
 
 class StepError extends Error {
@@ -109,10 +129,11 @@ export default function App() {
     overlayBg: isDark ? "rgba(1, 4, 9, 0.8)" : "rgba(27, 31, 36, 0.5)"
   };
 
-  const [agreed, setAgreed] = useState(false);
+  const [agreed, setAgreed] = useState<boolean>(() => hasAcceptedTerms());
   const [confirmRead, setConfirmRead] = useState(false);
   const [picker, setPicker] = useState<{ rows: any[], action: "delete" | "update", sql: string } | null>(null);
   const [pickerFilter, setPickerFilter] = useState("");
+  const [queryResult, setQueryResult] = useState<{ title: string, sql: string, rows: any[] } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{ title: string, message: string, sql: string } | null>(null);
   const [view, setView] = useState<"select-db" | "login-form">("select-db");
   const [dbType, setDbType] = useState<DbType>("postgres");
@@ -302,144 +323,6 @@ export default function App() {
     }
   };
 
-  const parseInstruction = (text: string, bulk: boolean = false): string => {
-    if (!activeTable) throw new Error("Please select a table first.");
-    const cleanText = text.toLowerCase().replace(/[,;:'"!?]/g, "").replace(/\.(?=\s|$)/g, "").trim();
-    
-    const addColMatch = cleanText.match(/^(?:create|add)\s+(?:new\s+)?column\s+([a-zA-Z0-9_]+)(?:\s+(.+))?$/i);
-    if (addColMatch) {
-      const colName = addColMatch[1];
-      const colType = addColMatch[2] ? addColMatch[2].toUpperCase() : "VARCHAR(255)";
-      return `ALTER TABLE ${activeTable.name} ADD COLUMN ${colName} ${colType};`;
-    }
-
-    const dropColMatch = cleanText.match(/^(?:drop|delete|remove)\s+column\s+([a-zA-Z0-9_]+)$/i);
-    if (dropColMatch) {
-      return `ALTER TABLE ${activeTable.name} DROP COLUMN ${dropColMatch[1]};`;
-    }
-
-    const words = cleanText.split(/\s+/);
-    const pkCol = activeTable.columns.find(c => c.is_primary_key)?.name || "id";
-    const nameCol = activeTable.columns.find(c => c.name.toLowerCase().includes("name"))?.name || pkCol;
-    const nameType = activeTable.columns.find(c => c.name === nameCol)?.data_type.toLowerCase() || "";
-    const nameIsText = /char|text|string/.test(nameType);
-    const nameCond = (t: string) => {
-      const safe = t.replace(/'/g, "''");
-      return nameIsText ? `LOWER(${nameCol}) = '${safe}'` : `${nameCol} = '${safe}'`;
-    };
-
-    const isInsert = words.some(w => ["add", "insert", "create"].includes(w));
-    const isUpdate = words.some(w => ["set", "change", "update", "modify"].includes(w));
-    const isDelete = words.some(w => ["delete", "remove", "drop"].includes(w));
-
-    if (!isInsert && !isUpdate && !isDelete) {
-      if (cleanText.startsWith("select") || cleanText.startsWith("alter")) return text;
-      throw new Error("Could not understand the action.");
-    }
-
-    const formatValue = (val: string, colName: string) => {
-      const type = activeTable.columns.find(c => c.name === colName)?.data_type.toLowerCase() || "";
-      if (type.includes("int") || type.includes("float") || type.includes("numeric") || type.includes("decimal")) {
-        const numMatch = val.match(/-?\d+(\.\d+)?/);
-        if (!numMatch) throw new Error(`Value '${val}' is not a valid number.`);
-        return numMatch[0];
-      }
-      if (type.includes("bool")) return val.includes("true") || val.includes("1") || val.includes("yes") ? "true" : "false";
-      return `'${val.replace(/'/g, "''")}'`;
-    };
-
-    const getValueAfter = (index: number) => {
-      for (let i = index + 1; i < words.length; i++) {
-        if (!["to", "is", "=", "with", "as"].includes(words[i])) return words[i];
-      }
-      return null;
-    };
-
-    if (isDelete) {
-      const skipWords = ["delete", "remove", "drop", "user", "employee", "id", "where"];
-      if (bulk) skipWords.push("all", "every", "everything", "rows", "records", "entries");
-      let target = words.filter(w => !skipWords.includes(w)).join(" ").trim();
-      if (!target && bulk) return `DELETE FROM ${activeTable.name} WHERE 1 = 1;`;
-      if (!target) throw new Error("Who to delete?");
-      const isNum = !isNaN(Number(target));
-      return `DELETE FROM ${activeTable.name} WHERE ${isNum ? `${pkCol} = ${target}` : nameCond(target)};`;
-    }
-
-    if (isInsert) {
-      const cols = [];
-      const vals = [];
-      for (let i = 0; i < words.length; i++) {
-        const matchedCol = activeTable.columns.find(c => c.name.toLowerCase() === words[i] || c.name.toLowerCase().replace(/_/g, "") === words[i]);
-        if (matchedCol) {
-          let nextIndex = i + 1;
-          if (matchedCol.name.includes("_") && i + 1 < words.length) {
-            if (words[i] + words[i + 1] === matchedCol.name.toLowerCase().replace(/_/g, "")) nextIndex = i + 2; 
-          }
-          const val = getValueAfter(nextIndex - 1);
-          if (val) {
-            cols.push(matchedCol.name);
-            vals.push(formatValue(val, matchedCol.name));
-            i = nextIndex - 1; 
-          }
-        }
-      }
-      if (cols.length === 0) throw new Error("No columns found.");
-      return `INSERT INTO ${activeTable.name} (${cols.join(", ")}) VALUES (${vals.join(", ")});`;
-    }
-
-    if (isUpdate) {
-      let targetCol = null;
-      let colIndex = -1;
-      for (let i = 0; i < words.length; i++) {
-        const matchedCol = activeTable.columns.find(c => c.name.toLowerCase() === words[i]);
-        if (matchedCol && matchedCol.name !== pkCol && matchedCol.name !== nameCol) {
-          targetCol = matchedCol; colIndex = i; break;
-        }
-      }
-      if (!targetCol) throw new Error("No column to update.");
-      
-      let newValueRaw = null;
-      const toIndex = words.findIndex(w => ["to", "="].includes(w));
-      
-      if (toIndex !== -1 && toIndex + 1 < words.length) {
-          newValueRaw = words[toIndex + 1];
-      } else {
-          newValueRaw = words[colIndex + 1];
-      }
-      if (!newValueRaw) throw new Error("No new value found.");
-
-      let targetRow = null;
-      const ofIndex = words.findIndex(w => ["of", "for", "where"].includes(w));
-      
-      if (ofIndex !== -1) {
-          if (toIndex !== -1 && ofIndex < toIndex) {
-              targetRow = words.slice(ofIndex + 1, toIndex).join(" ").trim(); 
-          } else {
-              targetRow = words.slice(ofIndex + 1).join(" ").trim();
-          }
-      } else {
-          targetRow = words.filter(w => w !== words[colIndex] && w !== newValueRaw && !["set", "change", "update", "to", "="].includes(w)).join(" ").trim();
-      }
-
-      if (targetRow) {
-          targetRow = targetRow.replace(/(user|employee|id)\s+/gi, "").trim();
-      }
-      if (bulk) {
-          targetRow = (targetRow || "").replace(/\b(all|every|everything|rows|records|entries)\b/gi, "").trim();
-          if (!targetRow) {
-              return `UPDATE ${activeTable.name} SET ${targetCol.name} = ${formatValue(newValueRaw, targetCol.name)} WHERE 1 = 1;`;
-          }
-      }
-      
-      if (!targetRow) throw new Error("No target row identified.");
-      
-      const isNumTarget = !isNaN(Number(targetRow));
-      return `UPDATE ${activeTable.name} SET ${targetCol.name} = ${formatValue(newValueRaw, targetCol.name)} WHERE ${isNumTarget ? `${pkCol} = ${targetRow}` : nameCond(targetRow)};`;
-    }
-
-    throw new Error("Could not parse instruction.");
-  };
-
   // ---------- SQL helpers ----------
   const engine: "postgres" | "mysql" | "sqlite" =
     dbType === "sqlite" ? "sqlite"
@@ -506,10 +389,30 @@ export default function App() {
 
     try {
       const table = activeTable;
-      const isBulk = /\b(all|every|everything)\b/i.test(command);
-      const sqlQuery = parseInstruction(command, isBulk);
       const pk = table.columns.find(c => c.is_primary_key)?.name || null;
+      const intent: Intent = parseCommand(command, { table: table.name, columns: table.columns, engine });
 
+      // ---------------- UNDO / REDO typed as words ----------------
+      if (intent.kind === "undo") { setCommand(""); await handleUndo(); return; }
+      if (intent.kind === "redo") { setCommand(""); await handleRedo(); return; }
+
+      // ---------------- SELECT (read-only) ----------------
+      if (intent.kind === "select") {
+        const time = new Date().toLocaleTimeString();
+        try {
+          const found = await invoke<any[]>("query_rows", { config: dbConfig, table, query: intent.sql });
+          setDebugLog(prev => [...prev, { time, type: "info", query: `${intent.sql} (${found.length} rows)` }]);
+          setQueryResult({ title: intent.title, sql: intent.sql, rows: found });
+          setCommandOutput({ type: "success", msg: `${found.length} row${found.length === 1 ? "" : "s"} found. Nothing was changed.` });
+          setCommand("");
+        } catch (e) {
+          setDebugLog(prev => [...prev, { time, type: "error", query: `${intent.sql} | ERROR: ${e}` }]);
+          throw e;
+        }
+        return;
+      }
+
+      const sqlQuery = intent.sql;
       let executeList: string[] = [sqlQuery];
       let undoQueries: string[] = [];
       let redoQueries: string[] = [sqlQuery];
@@ -517,16 +420,13 @@ export default function App() {
       let expectOneRow = false;
       let bulkCount = 0;
 
-      const delM = sqlQuery.match(/^DELETE FROM (\S+) WHERE ([\s\S]+);$/i);
-      const updM = sqlQuery.match(/^UPDATE (\S+) SET (\S+) = ([\s\S]+?) WHERE ([\s\S]+);$/i);
-      const dropM = sqlQuery.match(/^ALTER TABLE (\S+) DROP COLUMN (\S+);$/i);
-      const addM = sqlQuery.match(/^ALTER TABLE (\S+) ADD COLUMN (\S+)\s+([\s\S]+);$/i);
-      const insM = sqlQuery.match(/^INSERT INTO (\S+) \(([^)]*)\) VALUES \(([\s\S]*)\);$/i);
-
       // ---------------- DELETE / UPDATE ----------------
-      if (delM || updM) {
-        const cond = delM ? delM[2] : updM![4];
-        const cap = isBulk ? (delM ? BULK_DELETE_MAX : BULK_UPDATE_MAX) : 100;
+      if (intent.kind === "delete" || intent.kind === "update") {
+        const isDelete = intent.kind === "delete";
+        const cond = intent.where;
+        const isBulk = intent.scope === "set";
+        const cap = isBulk ? (isDelete ? BULK_DELETE_MAX : BULK_UPDATE_MAX) : 100;
+
         const rows = await invoke<any[]>("query_rows", {
           config: dbConfig,
           table,
@@ -537,7 +437,7 @@ export default function App() {
           throw new Error("No matching record found. Nothing was changed.");
         }
 
-        // ----- normal mode: several rows share the name -> let the user pick ONE -----
+        // several rows share the name / id: let the user pick ONE
         if (!isBulk && rows.length > cap) {
           throw new Error(
             `Safety Block: more than ${cap} records match this command. Nothing was changed. ` +
@@ -546,11 +446,11 @@ export default function App() {
         }
         if (!isBulk && rows.length > 1 && !chosenRow) {
           setPickerFilter("");
-          setPicker({ rows, action: delM ? "delete" : "update", sql: sqlQuery });
+          setPicker({ rows, action: isDelete ? "delete" : "update", sql: sqlQuery });
           return;
         }
 
-        // ----- bulk mode: many rows, but only up to a size Undo can fully restore -----
+        // too many rows for Undo to restore safely
         if (isBulk && rows.length > cap) {
           throw new Error(
             `Safety Block: this would change more than ${cap} rows, which Undo cannot fully restore. Nothing was changed. ` +
@@ -558,13 +458,13 @@ export default function App() {
           );
         }
 
+        // many rows on purpose: ask first
         if (isBulk && !confirmed) {
-          const whole = /^1\s*=\s*1$/.test(cond.trim());
+          const whole = cond.trim() === "1 = 1";
+          const n = rows.length;
           setPendingConfirm({
-            title: whole ? `This affects the ENTIRE table "${table.name}"` : `This affects ${rows.length} rows`,
-            message: delM
-              ? `${whole ? "Every row" : `${rows.length} rows`} in "${table.name}" will be deleted (${rows.length} row${rows.length === 1 ? "" : "s"} found). You can use Undo afterwards, but keep a backup.`
-              : `${whole ? "Every row" : `${rows.length} rows`} in "${table.name}" will be updated (${rows.length} row${rows.length === 1 ? "" : "s"} found). You can use Undo afterwards, but keep a backup.`,
+            title: whole ? `This affects the ENTIRE table "${table.name}"` : `This affects ${n} row${n === 1 ? "" : "s"}`,
+            message: `${whole ? "Every row" : `${n} row${n === 1 ? "" : "s"}`} in "${table.name}" will be ${isDelete ? "deleted" : "updated"} (${n} row${n === 1 ? "" : "s"} found). You can use Undo afterwards, but keep a backup.`,
             sql: sqlQuery
           });
           return;
@@ -572,59 +472,94 @@ export default function App() {
 
         if (isBulk) {
           bulkCount = rows.length;
-          if (delM) {
+          if (isDelete) {
             const cols = Object.keys(rows[0]);
             undoQueries = chunk(rows, 200).map(part =>
               `INSERT INTO ${table.name} (${cols.join(", ")}) VALUES ${part.map(r => `(${cols.map(c => sqlLit(r[c])).join(", ")})`).join(", ")};`
             );
-            // executeList / redoQueries stay as the original single DELETE (atomic)
           } else {
             if (!pk || rows.some(r => r[pk] == null)) {
               throw new Error("Safety Block: changing many rows at once needs a primary key so Undo can restore each row. Nothing was changed.");
             }
-            const col = updM![2];
-            undoQueries = rows.map(r => `UPDATE ${table.name} SET ${col} = ${sqlLit(r[col])} WHERE ${pk} = ${sqlLit(r[pk])};`);
-            // executeList / redoQueries stay as the original single UPDATE (atomic)
+            const setCols = intent.sets.map(s => s.col);
+            undoQueries = rows.map(r =>
+              `UPDATE ${table.name} SET ${setCols.map(c => `${c} = ${sqlLit(r[c])}`).join(", ")} WHERE ${pk} = ${sqlLit(r[pk])};`
+            );
           }
         } else {
+          // exactly one row
           const row = chosenRow ?? rows[0];
           const execCond = chosenRow ? rowCond(row) : cond;
-          expectOneRow = true;
           const hasPk = !!pk && row[pk] != null;
+          expectOneRow = true;
 
-          if (delM) {
+          if (intent.kind === "delete") {
             const cols = Object.keys(row);
             undoQueries = [`INSERT INTO ${table.name} (${cols.join(", ")}) VALUES (${cols.map(c => sqlLit(row[c])).join(", ")});`];
             if (hasPk) {
               const d = `DELETE FROM ${table.name} WHERE ${pk} = ${sqlLit(row[pk!])};`;
-              executeList = [d];
-              redoQueries = [d];
+              executeList = [d]; redoQueries = [d];
             } else {
               executeList = [limitedDelete(table.name, execCond)];
               redoQueries = [limitedDelete(table.name, rowCond(row))];
             }
           } else {
-            const col = updM![2];
-            const newLit = updM![3];
-            const oldLit = sqlLit(row[col]);
+            // work out the exact new value of every column (also for "increase by 10%")
+            const lits: Record<string, string> = {};
+            for (const st of intent.sets) {
+              if (st.literal !== undefined) { lits[st.col] = st.literal; continue; }
+              const old = row[st.col];
+              if (old === null || old === undefined || Number.isNaN(Number(old))) {
+                throw new Error(`Can't change ${st.col}: its current value is empty or not a number.`);
+              }
+              const def = table.columns.find(cc => cc.name === st.col);
+              let v = Number(old) * (st.mult ?? 1) + (st.add ?? 0);
+              v = def && /int|serial/i.test(def.data_type) ? Math.round(v) : Math.round(v * 1e6) / 1e6;
+              lits[st.col] = String(v);
+            }
+            const setSql = intent.sets.map(st => `${st.col} = ${lits[st.col]}`).join(", ");
+            const oldSql = intent.sets.map(st => `${st.col} = ${sqlLit(row[st.col])}`).join(", ");
             if (hasPk) {
               const where = `${pk} = ${sqlLit(row[pk!])}`;
-              executeList = [`UPDATE ${table.name} SET ${col} = ${newLit} WHERE ${where};`];
+              executeList = [`UPDATE ${table.name} SET ${setSql} WHERE ${where};`];
               redoQueries = executeList;
-              undoQueries = [`UPDATE ${table.name} SET ${col} = ${oldLit} WHERE ${where};`];
+              undoQueries = [`UPDATE ${table.name} SET ${oldSql} WHERE ${where};`];
             } else {
-              executeList = [limitedUpdate(table.name, `${col} = ${newLit}`, execCond)];
-              redoQueries = [limitedUpdate(table.name, `${col} = ${newLit}`, rowCond(row))];
-              undoQueries = [limitedUpdate(table.name, `${col} = ${oldLit}`, rowCond(row, { [col]: newLit }))];
+              executeList = [limitedUpdate(table.name, setSql, execCond)];
+              redoQueries = [limitedUpdate(table.name, setSql, rowCond(row))];
+              undoQueries = [limitedUpdate(table.name, oldSql, rowCond(row, lits))];
             }
           }
         }
       }
 
+      // ---------------- INSERT ----------------
+      else if (intent.kind === "insert") {
+        const pkIdx = pk ? intent.columns.indexOf(pk) : -1;
+        if (pkIdx !== -1 && intent.values[pkIdx] !== "NULL") {
+          undoQueries = [`DELETE FROM ${table.name} WHERE ${pk} = ${intent.values[pkIdx]};`];
+        } else {
+          const where = intent.columns.map((c, i) => intent.values[i] === "NULL" ? `${c} IS NULL` : `${c} = ${intent.values[i]}`).join(" AND ");
+          undoQueries = [limitedDelete(table.name, where)];
+        }
+      }
+
+      // ---------------- ADD COLUMN ----------------
+      else if (intent.kind === "addColumn") {
+        undoQueries = [`ALTER TABLE ${table.name} DROP COLUMN ${intent.name};`];
+        schemaChange = true;
+      }
+
+      // ---------------- RENAME COLUMN ----------------
+      else if (intent.kind === "renameColumn") {
+        undoQueries = [`ALTER TABLE ${table.name} RENAME COLUMN ${intent.to} TO ${intent.from};`];
+        schemaChange = true;
+      }
+
       // ---------------- DROP COLUMN (fully undoable) ----------------
-      else if (dropM) {
-        const colDef = table.columns.find(c => c.name.toLowerCase() === dropM[2].toLowerCase());
-        if (!colDef) throw new Error(`Column '${dropM[2]}' does not exist in ${table.name}.`);
+      else if (intent.kind === "dropColumn") {
+        const colDef = table.columns.find(c => c.name.toLowerCase() === intent.name.toLowerCase());
+        if (!colDef) throw new Error(`Column '${intent.name}' does not exist in ${table.name}.`);
         if (colDef.is_primary_key) throw new Error(`Safety Block: '${colDef.name}' is the primary key. Dropping it is not allowed from here.`);
         if (table.columns.length <= 1) throw new Error("Safety Block: you cannot drop the only column of a table.");
 
@@ -665,29 +600,6 @@ export default function App() {
         schemaChange = true;
       }
 
-      // ---------------- ADD COLUMN ----------------
-      else if (addM) {
-        if (table.columns.some(c => c.name.toLowerCase() === addM[2].toLowerCase())) {
-          throw new Error(`Column '${addM[2]}' already exists in ${table.name}.`);
-        }
-        undoQueries = [`ALTER TABLE ${table.name} DROP COLUMN ${addM[2]};`];
-        schemaChange = true;
-      }
-
-      // ---------------- INSERT ----------------
-      else if (insM) {
-        const cols = insM[2].split(",").map(x => x.trim());
-        const vals = insM[3].split(",").map(x => x.trim());
-        if (cols.length === vals.length) {
-          const pkIdx = pk ? cols.indexOf(pk) : -1;
-          if (pkIdx !== -1) {
-            undoQueries = [`DELETE FROM ${table.name} WHERE ${pk} = ${vals[pkIdx]};`];
-          } else {
-            undoQueries = [limitedDelete(table.name, cols.map((c, i) => `${c} = ${vals[i]}`).join(" AND "))];
-          }
-        }
-      }
-
       // ---------------- EXECUTE ----------------
       let totalAffected = 0;
       for (const q of executeList) totalAffected += await logAndExecute(q);
@@ -717,7 +629,8 @@ export default function App() {
       fetchTableData(target, page, pageSize, "");
 
     } catch (e) {
-      setCommandOutput({ type: "error", msg: String(e).replace(/^Error:\s*/, "") });
+      const msg = e instanceof ParseError ? e.message : String(e).replace(/^Error:\s*/, "");
+      setCommandOutput({ type: "error", msg });
     }
   };
 
@@ -818,7 +731,7 @@ export default function App() {
               <button onClick={() => getCurrentWindow().close()} style={{ padding: "10px 20px", background: "transparent", color: c.danger, border: `1px solid ${c.danger}`, borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
                 Reject & Close
               </button>
-              <button onClick={() => confirmRead && setAgreed(true)} disabled={!confirmRead} style={{ padding: "10px 20px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: confirmRead ? "pointer" : "not-allowed", opacity: confirmRead ? 1 : 0.5, fontWeight: 600 }}>
+              <button onClick={() => { if (confirmRead) { saveTermsAccepted(); setAgreed(true); } }} disabled={!confirmRead} style={{ padding: "10px 20px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: confirmRead ? "pointer" : "not-allowed", opacity: confirmRead ? 1 : 0.5, fontWeight: 600 }}>
                 I Agree
               </button>
             </div>
@@ -1133,7 +1046,64 @@ export default function App() {
             {t.name}
           </div>
         ))}
+
+        <div style={{ flex: 1 }} />
+        <button
+          onClick={() => openExternal(TERMS_URL)}
+          title="Open the Terms & Conditions on our website"
+          style={{
+            alignSelf: "center", marginBottom: "4px", flexShrink: 0, whiteSpace: "nowrap",
+            padding: "3px 10px", fontSize: "11.5px", fontWeight: 600, cursor: "pointer",
+            background: `${c.danger}14`, color: c.danger, border: `1px solid ${c.danger}`, borderRadius: "6px"
+          }}
+        >
+          Terms &amp; Conditions
+        </button>
       </footer>
+
+      {queryResult && (() => {
+        const cols = queryResult.rows.length ? Object.keys(queryResult.rows[0]) : [];
+        const shown = queryResult.rows.slice(0, 500);
+        return (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }}>
+            <div style={{ background: c.surface, border: `1px solid ${c.border}`, borderRadius: "12px", padding: "24px", maxWidth: "980px", width: "94%", maxHeight: "88vh", display: "flex", flexDirection: "column", color: c.text }}>
+              <h3 style={{ margin: "0 0 6px", fontSize: "16px" }}>
+                {queryResult.rows.length} row{queryResult.rows.length === 1 ? "" : "s"} found
+                <span style={{ fontWeight: 400, color: c.textMuted, fontSize: "13px" }}> · read-only, nothing was changed</span>
+              </h3>
+              <code style={{ display: "block", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "6px", padding: "8px 10px", fontSize: "12px", wordBreak: "break-all", margin: "8px 0 12px" }}>{queryResult.sql}</code>
+              <div style={{ overflow: "auto", border: `1px solid ${c.border}`, borderRadius: "8px", flex: 1, minHeight: 0 }}>
+                {cols.length === 0 ? (
+                  <div style={{ padding: "24px", textAlign: "center", color: c.textMuted }}>No matching rows.</div>
+                ) : (
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+                    <thead>
+                      <tr>
+                        {cols.map(n => <th key={n} style={{ position: "sticky", top: 0, background: c.surface, textAlign: "left", padding: "8px 10px", borderBottom: `1px solid ${c.border}`, color: c.textMuted, textTransform: "uppercase", fontSize: "11px", whiteSpace: "nowrap" }}>{n}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((r, i) => (
+                        <tr key={i}>
+                          {cols.map(n => <td key={n} style={{ padding: "6px 10px", borderBottom: `1px solid ${c.border}`, whiteSpace: "nowrap" }}>{r[n] === null || r[n] === undefined ? "NULL" : typeof r[n] === "object" ? JSON.stringify(r[n]) : String(r[n])}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              {queryResult.rows.length > shown.length && (
+                <div style={{ marginTop: "8px", fontSize: "12px", color: c.textMuted }}>Showing the first {shown.length} rows.</div>
+              )}
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "16px" }}>
+                <button onClick={() => setQueryResult(null)} style={{ padding: "8px 16px", background: c.primary, color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {picker && activeTable && (() => {
         const f = pickerFilter.trim().toLowerCase();
