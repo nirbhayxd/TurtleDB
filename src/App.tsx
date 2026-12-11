@@ -14,8 +14,8 @@ import "./App.css";
 type DbType = "postgres" | "mysql" | "sqlite" | "custom";
 type Theme = "light" | "dark";
 
-const TERMS_URL = "https://turtledatabase.vercel.app/terms";
-const TERMS_STORAGE_KEY = "turtledb_terms_accepted_v1"; // bump the version (v2...) to ask everyone to accept again
+const TERMS_URL = "https://verbadb.vercel.app/terms";
+const TERMS_STORAGE_KEY = "verbadb_terms_accepted_v1"; // bump the version (v2...) to ask everyone to accept again
 
 const hasAcceptedTerms = (): boolean => {
   try { return localStorage.getItem(TERMS_STORAGE_KEY) === "yes"; } catch { return false; }
@@ -716,7 +716,7 @@ export default function App() {
           
           <div style={{ background: c.surface, padding: "40px", borderRadius: "16px", width: "100%", maxWidth: "700px", border: `1px solid ${c.border}`, boxShadow: "0 20px 40px -10px rgba(0,0,0,0.3)" }}>
             <h1 style={{ marginTop: 0, fontSize: "24px", fontWeight: 700, textAlign: "center" }}>Terms & Privacy Policy</h1>
-            <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "24px", fontSize: "14px" }}>Please read carefully before using TurtleDB.</p>
+            <p style={{ textAlign: "center", color: c.textMuted, marginBottom: "24px", fontSize: "14px" }}>Please read carefully before using VerbaDB.</p>
             
             <div style={{ height: "380px", overflowY: "auto", background: c.bg, border: `1px solid ${c.border}`, borderRadius: "8px", padding: "20px", fontSize: "13px", color: c.textMuted, marginBottom: "24px", lineHeight: 1.7 }}>
               <TermsContent c={c} />
@@ -1184,7 +1184,7 @@ export default function App() {
         <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: c.overlayBg, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ background: c.surface, padding: "30px", borderRadius: "12px", width: "92%", maxWidth: "820px", maxHeight: "88vh", overflowY: "auto", border: `1px solid ${c.border}`, boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
-              <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>How to use TurtleDB</h2>
+              <h2 style={{ margin: 0, fontSize: "20px", fontWeight: 600 }}>How to use VerbaDB</h2>
               <button onClick={() => setShowGuide(false)} style={{ background: "transparent", border: "none", color: c.textMuted, cursor: "pointer", fontSize: "24px", lineHeight: 1 }}>&times;</button>
             </div>
             
