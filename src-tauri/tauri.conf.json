@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "TurtleDB",
+        "title": "VerbaDB",
         "width": 800,
         "height": 600
       }
