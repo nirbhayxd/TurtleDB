@@ -1,6 +1,6 @@
 <div align="center">
 
-#  VerbaDB
+# VerbaDB
 
 **The Open-Source Database Manager.**
 
@@ -17,7 +17,7 @@ Forget complex SQL syntax—just tell the app what to do, and it translates your
 
 ---
 
-##  What is VerbaDB?
+## 📖 What is VerbaDB?
 
 VerbaDB is not just another database GUI. It is a bridge between human language and raw SQL. 
 
@@ -29,13 +29,14 @@ Whether you are a beginner who doesn't know SQL, or a senior developer who wants
 
 ## ✨ Key Features
 
--  **Natural Language Commands**: Type `delete user 13` or `set salary of 13 to 5000` instead of writing complex SQL queries.
--  **Excel-Like Grid**: Powered by AG Grid, supporting virtual scrolling (handle trillions of rows without crashing), inline editing, and server-side pagination.
--  **Safety Guards**: If you try to delete a user by name (e.g., `delete john`) and there are multiple "Johns", the app will block the action and force you to use their unique ID to prevent accidental data loss.
--  **True SQL Undo / Redo**: A custom history engine that reverses your database changes. If you accidentally delete a row, clicking "Undo" generates the exact `INSERT` SQL to bring it back.
--  **GitHub Themes**: Beautiful, native-feeling Light and Dark modes inspired by GitHub's design system.
--  **Multi-Database Support**: Connect seamlessly to PostgreSQL, MySQL/MariaDB, and SQLite.
--  **100% Local**: Your database credentials and data never leave your machine. No telemetry, no cloud.
+- 🧠 **Natural Language Commands**: Type `delete user 13` or `set salary of 13 to 5000` instead of writing complex SQL queries.
+- 📊 **Excel-Like Grid**: Powered by AG Grid, supporting virtual scrolling (handle trillions of rows without crashing), inline editing, and server-side pagination.
+- 🛡️ **Safety Guards**: If you try to delete a user by name (e.g., `delete john`) and there are multiple "Johns", the app will block the action and force you to use their unique ID to prevent accidental data loss.
+- 🔐 **Built-in Cryptography**: Hash or encrypt sensitive data (like passwords) directly from the command bar using industry-standard algorithms (Argon2id, bcrypt, SHA-256, etc.) before it ever touches the database.
+- ⏪ **True SQL Undo / Redo**: A custom history engine that reverses your database changes. If you accidentally delete a row, clicking "Undo" generates the exact `INSERT` SQL to bring it back.
+- 🌗 **GitHub Themes**: Beautiful, native-feeling Light and Dark modes inspired by GitHub's design system.
+- 🔌 **Multi-Database Support**: Connect seamlessly to PostgreSQL, MySQL/MariaDB, and SQLite.
+- 🔒 **100% Local**: Your database credentials and data never leave your machine. No telemetry, no cloud.
 
 ---
 
@@ -54,7 +55,7 @@ VerbaDB is split into two main parts:
 
 ---
 
-##  Installation (For Regular Users)
+## 🚀 Installation (For Regular Users)
 
 You don't need to know how to code to use VerbaDB. 
 
@@ -66,17 +67,7 @@ You don't need to know how to code to use VerbaDB.
 3. Install, launch, agree to the terms, and connect your database!
 
 > **⚠️ WARNING:** VerbaDB executes raw SQL. **If you delete your database while running a command using this app, we are not responsible for it.** Always create a backup of your database before performing destructive operations.
----
 
-<div align="center">
-
-### ⭐ Support the Project
-
-If Turtle DV helped you, please give it a star! It means a lot.
-
-[![Star History Chart](https://api.star-history.com/svg?repos=nirbhayxd/VerbaDB&type=Date)](https://star-history.com/#nirbhayxd/VerbaDB&Date)
-
-</div>
 ---
 
 ## 💻 Getting Started (For Developers)
@@ -88,6 +79,16 @@ Make sure you have installed:
 - [Node.js](https://nodejs.org/) (v18 or higher)
 - [Rust](https://www.rust-lang.org/tools/install) (via rustup)
 - [Tauri Prerequisites](https://tauri.app/v1/guides/getting-started/prerequisites) for your OS.
+
+### Setup
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/nirbhayxd/VerbaDB.git
+
+# 2. Navigate into the project
+cd VerbaDB
+
 # 3. Install frontend dependencies
 npm install
 
